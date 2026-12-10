@@ -49,4 +49,13 @@ describe('Office', () => {
     expect(chats).toHaveLength(50);
     expect(chats[0]).toMatchObject({ text: 'pesan 10' });
   });
+
+  it('biaya disiarkan dan ikut di snapshot', () => {
+    const office = new Office();
+    const got = record(office);
+    office.setCost({ spentUsd: 0.01, todayUsd: 0.01, budgetUsd: 3.5, stopped: false });
+    const ev = { type: 'cost_updated', spentUsd: 0.01, todayUsd: 0.01, budgetUsd: 3.5, stopped: false };
+    expect(got).toContainEqual(ev);
+    expect(office.snapshot()).toContainEqual(ev);
+  });
 });

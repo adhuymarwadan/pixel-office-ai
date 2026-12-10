@@ -5,3 +5,4 @@ dist/
 smoke.png
 .superpowers/
 server/data/
+!.env.example

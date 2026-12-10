@@ -3,6 +3,7 @@ import type { AcceptCheck, AgentId, AiStatus, Attachment, OrderPlan, SimEvent, S
 import type { AiInfo, ClientCmd, ServerMsg } from './protocol';
 
 type ChatEvent = Extract<SimEvent, { type: 'chat_message' }>;
+type CostEvent = Extract<SimEvent, { type: 'cost_updated' }>;
 const CHAT_HISTORY = 50;
 
 /** Kantor yang berjalan di server: membungkus SimEngine, menyiarkan event, dan menyimpan riwayat chat. */
@@ -10,6 +11,7 @@ export class Office {
   private readonly listeners = new Set<(events: SimEvent[]) => void>();
   private readonly chat: ChatEvent[] = [];
   private chatCount = 0;
+  private cost: CostEvent | null = null;
   private chatHandler: ((text: string) => void) | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
 
@@ -61,7 +63,7 @@ export class Office {
   }
 
   snapshot(): SimEvent[] {
-    return [...this.engine.snapshot(), ...this.chat];
+    return [...this.engine.snapshot(), ...(this.cost ? [this.cost] : []), ...this.chat];
   }
 
   addChat(from: AgentId | 'user', text: string, attachments: Attachment[] = []): void {
@@ -69,6 +71,12 @@ export class Office {
     this.chat.push(msg);
     if (this.chat.length > CHAT_HISTORY) this.chat.shift();
     this.emit([msg]);
+  }
+
+  /** Meter biaya AI terbaru; disiarkan dan dikirim ke browser yang baru tersambung. */
+  setCost(state: Omit<CostEvent, 'type'>): void {
+    this.cost = { type: 'cost_updated', ...state };
+    this.emit([this.cost]);
   }
 
   canAcceptOrder(): AcceptCheck {
