@@ -40,6 +40,15 @@ describe('specialistMessages', () => {
     expect((user.content.match(/[ABC]/g) ?? []).length).toBe(8000);
   });
 
+  it('hasil rekan yang dipotong ditandai sebagai cuplikan, yang utuh tidak', () => {
+    const [sys, user] = specialistMessages('david', 'Memeriksa hasil', 'buat landing page', [
+      { agent: 'michael', text: 'Catatan singkat' }, { agent: 'alex', text: 'H'.repeat(5000) },
+    ]);
+    expect(sys.content).toContain('cuplikan');
+    expect(user.content).toContain('[cuplikan 3000 dari 5000 karakter; hasil aslinya lengkap]');
+    expect(user.content.match(/\[cuplikan/g)).toHaveLength(1);
+  });
+
   it('batas token sesuai peran', () => {
     expect(specialistMaxTokens('alex')).toBe(12000);
     expect(specialistMaxTokens('laras')).toBe(12000);
