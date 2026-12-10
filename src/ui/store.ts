@@ -2,6 +2,7 @@ import { ROSTER } from '../sim/roster';
 import type { Activity, AgentId, Phase, RoomId, SimEvent } from '../sim/types';
 
 export interface ActiveOrder { id: string; title: string; steps: { label: string; done: boolean }[]; current: number; paused: 'istirahat' | 'rapat' | null }
+export type CostState = Omit<Extract<SimEvent, { type: 'cost_updated' }>, 'type'>;
 export type ChatMsg = Extract<SimEvent, { type: 'chat_message' }>;
 export interface AgentView {
   activity: Activity; text: string; room: RoomId | null; lastSaid?: string;
@@ -12,6 +13,7 @@ export interface UiState {
   agents: Record<AgentId, AgentView>;
   order: ActiveOrder | null; selected: AgentId | null;
   chat: ChatMsg[];
+  cost: CostState | null;
 }
 
 const CHAT_LIMIT = 50;
@@ -23,6 +25,7 @@ export const initialState: UiState = {
   order: null,
   selected: null,
   chat: [],
+  cost: null,
 };
 
 /** Terapkan satu event simulasi ke keadaan UI. Tidak mengubah s. */
@@ -44,6 +47,8 @@ export function reduce(s: UiState, e: SimEvent): UiState {
       };
     case 'order_finished':
       return { ...s, order: null };
+    case 'cost_updated':
+      return { ...s, cost: { spentUsd: e.spentUsd, todayUsd: e.todayUsd, budgetUsd: e.budgetUsd, stopped: e.stopped } };
     case 'result_ready':
       return { ...s, agents: { ...s.agents, [e.agent]: { ...s.agents[e.agent], lastResult: { resultId: e.resultId, summary: e.summary } } } };
     case 'chat_message':

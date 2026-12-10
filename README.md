@@ -5,3 +5,19 @@ Kantor virtual 3D berisi agent AI (versi 1: kantor hidup, tanpa AI sungguhan).
 1. Pasang: `npm install`
 2. Jalankan: `npm run dev` lalu buka alamat yang muncul di terminal
 3. Build statis: `npm run build` (hasil di folder `dist/`, bisa dibuka dengan `npm run preview`)
+
+## Mode AI
+
+Di mode AI, kantor berjalan di server lokal dan agent dikerjakan oleh model AI. Tulis permintaan di panel **Chat dengan kantor**, misalnya "buat landing page tema pendidikan" atau "buat poster bertema pendidikan". CEO menyusun rencana, prosesnya terlihat di kantor, lalu hasilnya dikirim ke chat dan bisa dibuka lewat tombol **Pratinjau**.
+
+1. Salin `server/.env.example` menjadi `server/.env`.
+2. Isi `AI_API_KEY` di `server/.env` dengan kunci Anda sendiri. Tulis kunci hanya di `server/.env` (file ini diabaikan git). Jangan tulis di `server/.env.example`, jangan dibagikan, dan jangan di-commit.
+3. Jalankan server kantor: `npm run server`
+4. Di terminal lain jalankan `npm run dev:ai`, lalu buka alamat yang dicetak Vite.
+
+Catatan:
+- Bawaannya memakai model gratis OrcaRouter (`orcarouter/free`). Model gratis kadang penuh; CEO akan memberi tahu berapa lama harus menunggu. Untuk hasil yang lebih stabil, pakai model berbayar atau isi `AI_MODEL_FALLBACK` di `server/.env`.
+- **Model gratis jangan dipakai untuk data pribadi**: isi pesanan bisa dipakai penyedia untuk melatih model.
+- Biaya AI tampil di bilah atas. Bila total biaya atau biaya hari ini mencapai `AI_BUDGET_USD` / `AI_DAILY_BUDGET_USD`, sistem berhenti memanggil model.
+- Hasil kerja agent tersimpan di `server/data/results/` dan catatan biaya di `server/data/costs.json`. Keduanya tidak ikut git.
+- Server hanya bisa diakses dari komputer ini (127.0.0.1:8787).

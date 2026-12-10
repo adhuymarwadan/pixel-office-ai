@@ -95,7 +95,8 @@ export function App() {
         <>
           <Labels scene={world.scene} />
           <Hud source={world.source} minute={ui.minute} paused={paused} pixelated={pixelated}
-            onPixelatedChange={setPixelated} onPausedChange={setPaused} notice={notice} />
+            onPixelatedChange={setPixelated} onPausedChange={setPaused} notice={notice}
+            ai={net?.status.connected ? { info: net.status.ai, cost: ui.cost } : undefined} />
           {world.source instanceof WebSocketSource ? (
             <div className="orders ai">
               {ui.order && <OrderCard order={ui.order} />}

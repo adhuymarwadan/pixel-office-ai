@@ -71,4 +71,10 @@ describe('reduce', () => {
     const s = reduce(initialState, { type: 'result_ready', agent: 'alex', order: 'o1', stepIndex: 4, summary: 'Halaman selesai', resultId: 'o1-4-alex' });
     expect(s.agents.alex.lastResult).toEqual({ resultId: 'o1-4-alex', summary: 'Halaman selesai' });
   });
+
+  it('cost_updated mengisi meter biaya', () => {
+    expect(initialState.cost).toBeNull();
+    const s = reduce(initialState, { type: 'cost_updated', spentUsd: 0.5, todayUsd: 0.1, budgetUsd: 3.5, stopped: false });
+    expect(s.cost).toEqual({ spentUsd: 0.5, todayUsd: 0.1, budgetUsd: 3.5, stopped: false });
+  });
 });
