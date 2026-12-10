@@ -41,8 +41,8 @@ describe('specialistMessages', () => {
   });
 
   it('batas token sesuai peran', () => {
-    expect(specialistMaxTokens('alex')).toBe(8000);
-    expect(specialistMaxTokens('laras')).toBe(8000);
+    expect(specialistMaxTokens('alex')).toBe(12000);
+    expect(specialistMaxTokens('laras')).toBe(12000);
     expect(specialistMaxTokens('michael')).toBe(3000);
     expect(specialistMaxTokens('david')).toBe(3000);
   });

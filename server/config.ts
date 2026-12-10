@@ -10,6 +10,8 @@ export interface AiConfig {
   budgetUsd: number;
   dailyBudgetUsd: number;
   chat: boolean;
+  /** Takaran berpikir model (OpenRouter `reasoning.effort`); null = tidak dikirim. */
+  reasoningEffort: 'low' | 'medium' | 'high' | null;
   ready: boolean;
   reason: string | null;
 }
@@ -20,6 +22,11 @@ function num(v: string | undefined, def: number): number {
   if (v === undefined || v.trim() === '') return def;
   const n = Number(v);
   return Number.isFinite(n) && n >= 0 ? n : def;
+}
+
+function effort(v: string | undefined): AiConfig['reasoningEffort'] {
+  const e = (v ?? '').trim().toLowerCase();
+  return e === 'low' || e === 'medium' || e === 'high' ? e : null;
 }
 
 export function loadConfig(env: Record<string, string | undefined>): AiConfig {
@@ -40,6 +47,7 @@ export function loadConfig(env: Record<string, string | undefined>): AiConfig {
     budgetUsd: num(env.AI_BUDGET_USD, 3.5),
     dailyBudgetUsd: num(env.AI_DAILY_BUDGET_USD, 3.5),
     chat: (env.AI_CHAT ?? 'on').trim().toLowerCase() !== 'off',
+    reasoningEffort: effort(env.AI_REASONING_EFFORT),
     ready: apiKey !== '',
     reason: apiKey !== '' ? null : 'Kunci API belum diisi di server/.env',
   };

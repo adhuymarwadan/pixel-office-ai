@@ -11,6 +11,7 @@ describe('loadConfig', () => {
       pricePerMTok: { in: 0, out: 0 },
       budgetUsd: 3.5, dailyBudgetUsd: 3.5,
       chat: true,
+      reasoningEffort: null,
       ready: false, reason: 'Kunci API belum diisi di server/.env',
     });
   });
@@ -23,6 +24,13 @@ describe('loadConfig', () => {
     expect(c.pricePerMTok.out).toBe(0.6);
     expect(c.ready).toBe(true);
     expect(c.reason).toBeNull();
+  });
+
+  it('takaran berpikir: low/medium/high, selain itu tidak dikirim', () => {
+    expect(loadConfig({ AI_REASONING_EFFORT: 'low' }).reasoningEffort).toBe('low');
+    expect(loadConfig({ AI_REASONING_EFFORT: ' HIGH ' }).reasoningEffort).toBe('high');
+    expect(loadConfig({ AI_REASONING_EFFORT: 'sedikit' }).reasoningEffort).toBeNull();
+    expect(loadConfig({ AI_REASONING_EFFORT: '' }).reasoningEffort).toBeNull();
   });
 
   it('angka yang rusak kembali ke bawaan', () => {

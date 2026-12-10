@@ -52,7 +52,7 @@ const PREV_TOTAL = 8000;
 const BIG_OUTPUT = new Set<SpecialistId>(['alex', 'rina', 'bima', 'laras', 'sarah']);
 
 export function specialistMaxTokens(agent: SpecialistId): number {
-  return BIG_OUTPUT.has(agent) ? 8000 : 3000;   // model gratis sering berpikir dulu; token berpikir ikut dihitung
+  return BIG_OUTPUT.has(agent) ? 12000 : 3000;   // model gratis sering berpikir dulu; token berpikir ikut dihitung
 }
 
 const OUTPUT_RULES = `Aturan keluaran:

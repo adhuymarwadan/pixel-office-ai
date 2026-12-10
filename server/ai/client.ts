@@ -47,6 +47,7 @@ export async function complete(cfg: AiConfig, req: CompleteRequest, fetchFn: typ
     body: JSON.stringify({
       model: req.model, messages: req.messages, max_tokens: req.maxTokens,
       stream: true, stream_options: { include_usage: true },
+      ...(cfg.reasoningEffort ? { reasoning: { effort: cfg.reasoningEffort } } : {}),
     }),
     signal: req.signal,
   });

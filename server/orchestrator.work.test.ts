@@ -82,7 +82,7 @@ describe('Orchestrator: agent spesialis', () => {
     expect(t.finished()).toMatchObject({ cancelled: false });
     expect(t.events.filter((e) => e.type === 'result_ready')).toHaveLength(2);
     expect(t.calls[0].job).toMatchObject({ priority: 'order', maxTokens: 3000 });
-    expect(t.calls[1].job.maxTokens).toBe(8000);
+    expect(t.calls[1].job.maxTokens).toBe(12000);
     expect(t.calls[1].job.messages.map((m) => m.content).join('\n')).toContain('Belajar');   // hasil Michael ikut ke Alex
     const michael = t.events.filter((e): e is State => e.type === 'agent_state_changed' && e.agent === 'michael');
     expect(michael.some((e) => e.activity === 'thinking' && e.text.startsWith('Berpikir: '))).toBe(true);

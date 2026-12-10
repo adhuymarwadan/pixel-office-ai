@@ -30,6 +30,17 @@ describe('complete', () => {
     expect(JSON.parse(String(init.body))).toMatchObject({ model: 'm', max_tokens: 50, stream: true, stream_options: { include_usage: true } });
   });
 
+  it('takaran berpikir dikirim hanya bila diatur', async () => {
+    const answer = () => sse(['data: {"choices":[{"delta":{"content":"ok"}}]}\n\n', 'data: [DONE]\n\n']);
+    const req = { model: 'm', messages: [], maxTokens: 5 };
+    const withEffort = vi.fn(async () => answer());
+    await complete(loadConfig({ AI_API_KEY: 'k', AI_REASONING_EFFORT: 'low' }), req, withEffort as unknown as typeof fetch);
+    expect(JSON.parse(String((withEffort.mock.calls[0] as unknown as [string, RequestInit])[1].body)).reasoning).toEqual({ effort: 'low' });
+    const without = vi.fn(async () => answer());
+    await complete(cfg, req, without as unknown as typeof fetch);
+    expect(JSON.parse(String((without.mock.calls[0] as unknown as [string, RequestInit])[1].body))).not.toHaveProperty('reasoning');
+  });
+
   it('tanpa cost di usage → costUsd null', async () => {
     const fetchFn = async () => sse(['data: {"choices":[{"delta":{"content":"x"}}],"usage":{"prompt_tokens":1,"completion_tokens":1}}\n\ndata: [DONE]\n\n']);
     const r = await complete(cfg, { model: 'm', messages: [], maxTokens: 5 }, fetchFn as unknown as typeof fetch);
