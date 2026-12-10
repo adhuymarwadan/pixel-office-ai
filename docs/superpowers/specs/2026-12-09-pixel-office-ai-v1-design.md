@@ -217,3 +217,11 @@ Selesai jika: pesanan ketikan berjalan dari lobby sampai serah terima tanpa skri
 
 ### 10.8 Diserahkan ke pembangun
 Isi prompt tiap peran, pilihan model per peran, skema JSON rencana, bentuk antrean dan percobaan ulang, serta cara kerja batas kredit per kunci di OpenRouter (cara mengaturnya belum dipastikan).
+
+### 10.9 Keputusan saat memulai Tahap AI (2026-12-10)
+- **[Keputusan pemilik]** Interaksi lewat **jendela chat**. Pemilik menulis permintaan, misalnya "buat website landing page tema pendidikan" atau "buat desain poster tema pendidikan". Hasilnya dikirim kembali lewat chat itu, sementara prosesnya terlihat di kantor: siapa sedang mengerjakan apa. Chat menggantikan tombol "Terima pesanan" di mode AI.
+- **[Keputusan pemilik]** CEO tetap duduk membaca map saat bekerja, tidak berkeliling.
+- **[Keputusan saya]** Backend memakai **Node + TypeScript**, bukan Laravel. Alasannya, PHP di komputer pemilik belum punya ekstensi wajib Laravel (openssl, mbstring, curl, sqlite) dan mengaktifkannya berarti mengubah pengaturan sistem. Node sudah terpasang, dan backend bisa memakai ulang `SimEngine` dan tipe event. Data disimpan sebagai file JSON dan teks, tanpa database.
+- **[Keputusan saya]** Simulasi berjalan di backend. Browser menerimanya lewat `WebSocketSource`. Mode lokal v1 (tanpa server) tetap ada.
+- **[Keputusan saya]** Alurnya: rencana dulu. CEO menyusun rencana di mejanya (keadaan "berpikir"). Setelah rencana sah, customer datang dan alur pesanan v1 berjalan. Tiap langkah kerja baru selesai setelah hasil AI agent itu masuk.
+- **[Keputusan saya, mengubah 10.6]** Hasil berupa halaman web (satu file HTML) atau poster (SVG) bisa **dipratinjau** di chat. Pratinjau memakai bingkai `sandbox` tanpa izin skrip dan kebijakan konten `default-src 'none'`, jadi tidak ada kode yang dijalankan. Model bahasa hanya menghasilkan teks, sehingga poster dibuat sebagai SVG, bukan gambar foto.
