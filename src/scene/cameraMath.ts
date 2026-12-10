@@ -9,6 +9,13 @@ export const ZOOM_RANGE: [number, number] = [0.6, 3];
 
 /** Tinggi pandang kamera ortografis (satuan sel) pada zoom 1; disetel agar seluruh kantor 38×25 terlihat sampai layar 4:3. */
 export const VIEW_HEIGHT = 38;
+/** Lebar pandang minimum pada zoom 1, agar kantor tetap muat di layar yang sempit atau hampir persegi. */
+export const VIEW_MIN_WIDTH = 52;
+
+/** Tinggi pandang kamera untuk rasio layar dan zoom tertentu. */
+export function viewHeight(aspect: number, zoom: number): number {
+  return Math.max(VIEW_HEIGHT, VIEW_MIN_WIDTH / aspect) / zoom;
+}
 
 const clamp = (v: number, [lo, hi]: [number, number]) => Math.min(hi, Math.max(lo, v));
 

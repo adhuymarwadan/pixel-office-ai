@@ -25,3 +25,12 @@ describe('clampCamera', () => {
     expect(clampCamera(CAMERA_DEFAULT)).toEqual(CAMERA_DEFAULT);
   });
 });
+
+describe('viewHeight', () => {
+  it('memakai VIEW_HEIGHT di layar lebar dan melebar di layar sempit', async () => {
+    const { viewHeight, VIEW_HEIGHT, VIEW_MIN_WIDTH } = await import('./cameraMath');
+    expect(viewHeight(16 / 9, 1)).toBe(VIEW_HEIGHT);
+    expect(viewHeight(1, 1) * 1).toBe(VIEW_MIN_WIDTH);
+    expect(viewHeight(1, 2)).toBe(VIEW_MIN_WIDTH / 2);
+  });
+});
