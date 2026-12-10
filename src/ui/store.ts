@@ -1,7 +1,7 @@
 import { ROSTER } from '../sim/roster';
-import type { Activity, AgentId, OrderId, Phase, RoomId, SimEvent } from '../sim/types';
+import type { Activity, AgentId, Phase, RoomId, SimEvent } from '../sim/types';
 
-export interface ActiveOrder { id: OrderId; title: string; steps: { label: string; done: boolean }[]; current: number; paused: 'istirahat' | 'rapat' | null }
+export interface ActiveOrder { id: string; title: string; steps: { label: string; done: boolean }[]; current: number; paused: 'istirahat' | 'rapat' | null }
 export interface AgentView { activity: Activity; text: string; room: RoomId | null; lastSaid?: string }
 export interface UiState {
   minute: number; phase: Phase;
@@ -36,5 +36,7 @@ export function reduce(s: UiState, e: SimEvent): UiState {
       };
     case 'order_finished':
       return { ...s, order: null };
+    default:
+      return s;
   }
 }

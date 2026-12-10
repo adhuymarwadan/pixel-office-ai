@@ -3,22 +3,22 @@ import type { AgentId, OrderId } from './types';
 export interface OrderStep { label: string; agents: AgentId[] }
 
 /**
- * Pola tiap pesanan (spec 5): terima di lobby, rapat kebutuhan, langkah kerja,
- * tim berkumpul di ruang rapat, serah terima di lobby.
- * Langkah kerja = steps.slice(2, -2).
+ * Langkah lengkap sebuah pesanan dari langkah kerjanya (spec 5): terima di lobby, rapat kebutuhan,
+ * langkah kerja, tim berkumpul di ruang rapat, serah terima di lobby. Langkah kerja = steps.slice(2, -2).
  */
-function order(title: string, work: OrderStep[]): { title: string; steps: OrderStep[] } {
+export function buildSteps(work: OrderStep[]): OrderStep[] {
   const team = [...new Set(work.flatMap((s) => s.agents))];
-  return {
-    title,
-    steps: [
-      { label: 'Customer datang, CEO menerima pesanan', agents: ['customer', 'ceo'] },
-      { label: 'Rapat kebutuhan, Maya menugaskan tim', agents: ['ceo', 'maya', 'customer', ...team] },
-      ...work,
-      { label: 'Tim berkumpul memeriksa hasil', agents: ['ceo', ...team] },
-      { label: 'CEO menyerahkan hasil di lobby', agents: ['ceo', 'customer'] },
-    ],
-  };
+  return [
+    { label: 'Customer datang, CEO menerima pesanan', agents: ['customer', 'ceo'] },
+    { label: 'Rapat kebutuhan, Maya menugaskan tim', agents: ['ceo', 'maya', 'customer', ...team] },
+    ...work,
+    { label: 'Tim berkumpul memeriksa hasil', agents: ['ceo', ...team] },
+    { label: 'CEO menyerahkan hasil di lobby', agents: ['ceo', 'customer'] },
+  ];
+}
+
+function order(title: string, work: OrderStep[]): { title: string; steps: OrderStep[] } {
+  return { title, steps: buildSteps(work) };
 }
 
 export const ORDERS: Record<OrderId, { title: string; steps: OrderStep[] }> = {

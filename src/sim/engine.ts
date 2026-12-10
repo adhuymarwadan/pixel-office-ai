@@ -2,16 +2,15 @@ import { CHAT_LINES, WORK_TEXT } from './chat';
 import { SimClock } from './clock';
 import { DAY_START, WALK_CELLS_PER_SECOND } from './constants';
 import { OFFICE, roomAt } from './map';
-import { ORDERS } from './orders';
+import { buildSteps, ORDERS, type OrderStep } from './orders';
 import { findPath } from './path';
 import { ROSTER } from './roster';
 import { phaseAt } from './schedule';
-import type { AcceptCheck, Activity, AgentId, OrderId, Phase, RoomId, SimEvent, Vec2 } from './types';
+import type { AcceptCheck, Activity, AgentId, AiStatus, OrderId, OrderPlan, Phase, RoomId, SimEvent, StaffId, Vec2 } from './types';
 
 export const MAX_DT = 0.25;            // detik; advance() memotong dt sebesar ini
 export const SPEECH_GAP_SECONDS = 3;   // jarak minimal antar agent_said
 
-type StaffId = Exclude<AgentId, 'customer'>;
 type Mode =
   | 'absent' | 'desk' | 'greet' | 'tour' | 'lounge' | 'meeting' | 'exit'
   | 'discuss-host' | 'discuss-guest'
@@ -33,6 +32,7 @@ const CELEBRATE_SECONDS = 2;
 const cell = (x: number, z: number): Vec2 => ({ x: x + 0.5, z: z + 0.5 });
 const copy = (p: Vec2): Vec2 => ({ x: p.x, z: p.z });
 const isStaff = (id: AgentId): id is StaffId => id !== 'customer';
+const cut = (t: string, n: number): string => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
 
 const DEF = Object.fromEntries(ROSTER.map((a) => [a.id, a])) as Record<AgentId, (typeof ROSTER)[number]>;
 const GREET_SPOT = cell(21, 23);
@@ -63,13 +63,19 @@ interface AgentRt {
   path: Vec2[];
   mode: Mode;
   activity: Activity;
+  text: string;       // teks aktivitas terakhir (untuk snapshot)
   timer: number;      // detik sampai berganti kerja/berpikir/merayakan
 }
 
 interface Discussion { host: AgentRt; guest: AgentRt; spot: Vec2; endAt: number | null; lines: number }
 
 interface OrderRt {
-  id: OrderId;
+  id: string;
+  title: string;
+  steps: OrderStep[];
+  tasks: Record<number, string>;   // tugas rencana per stepIndex (pesanan AI)
+  gated: boolean;                  // langkah kerja menunggu releaseStep
+  released: Set<number>;
   step: number;
   stage: 'steps' | 'leaving';
   paused: 'istirahat' | 'rapat' | null;
@@ -93,11 +99,13 @@ export class SimEngine {
   private order: OrderRt | null = null;
   private lastLine: Partial<Record<AgentId, string>> = {};
   private lastSpeaker: AgentId | null = null;
+  private planning = false;
+  private aiStatus = new Map<StaffId, { status: Exclude<AiStatus, null>; task: string }>();
 
   constructor(opts?: { rng?: () => number }) {
     this.rng = opts?.rng ?? Math.random;
     this.agents = ROSTER.map((def, index) => ({
-      id: def.id, index, present: false, pos: copy(OFFICE.entrance), path: [], mode: 'absent', activity: 'absent', timer: 0,
+      id: def.id, index, present: false, pos: copy(OFFICE.entrance), path: [], mode: 'absent', activity: 'absent', text: '', timer: 0,
     }));
   }
 
@@ -165,6 +173,7 @@ export class SimEngine {
 
   canAcceptOrder(): AcceptCheck {
     if (this.order) return { ok: false, reason: 'Pesanan lain sedang berjalan' };
+    if (this.planning) return { ok: false, reason: 'CEO sedang menyusun rencana' };
     const m = this.clock.minute;
     if (m < ORDER_OPEN || m >= ORDER_CLOSE) return { ok: false, reason: 'Di luar jam 08:00 sampai 16:00' };
     const phase = phaseAt(m);
@@ -174,10 +183,82 @@ export class SimEngine {
   }
 
   acceptOrder(id: OrderId): SimEvent[] {
+    return this.startOrder(id, ORDERS[id].title, ORDERS[id].steps, {}, false);
+  }
+
+  /** Pesanan dari rencana CEO. Langkah kerja ke-i rencana = stepIndex i + 2. */
+  acceptPlan(plan: OrderPlan, opts: { gated: boolean }): SimEvent[] {
+    if (plan.steps.length < 1 || plan.steps.length > 6) return [];
+    const work = plan.steps.map((s) => ({ label: `${DEF[s.agent].name}: ${cut(s.task, 60)}`, agents: [s.agent] as AgentId[] }));
+    const tasks = Object.fromEntries(plan.steps.map((s, i) => [i + 2, s.task]));
+    return this.startOrder(plan.id, plan.title, buildSteps(work), tasks, opts.gated);
+  }
+
+  /** Hasil AI untuk langkah ini sudah masuk; boleh datang sebelum langkahnya tercapai. */
+  releaseStep(stepIndex: number): void {
+    this.order?.released.add(stepIndex);
+  }
+
+  /** CEO menyusun rencana di mejanya; selama itu pesanan baru ditolak. */
+  setPlanning(on: boolean): SimEvent[] {
+    this.out = [];
+    this.planning = on;
+    const ceo = this.rt('ceo');
+    if (ceo.present && ceo.mode === 'desk' && ceo.path.length === 0) this.work(ceo);
+    return this.out;
+  }
+
+  /** Status panggilan AI agent: menunggu → berpikir, mengalir → mengetik. */
+  setAiStatus(agent: StaffId, status: AiStatus, task: string): SimEvent[] {
+    this.out = [];
+    if (status === null) this.aiStatus.delete(agent);
+    else this.aiStatus.set(agent, { status, task });
+    const a = this.rt(agent);
+    if (a.present && a.mode === 'order' && a.path.length === 0 && this.claims(agent)) {
+      const t = this.orderTarget(agent);
+      this.setActivity(a, t.activity, t.text);
+    }
+    return this.out;
+  }
+
+  /** Kalimat dari luar (mis. ringkasan hasil AI); ikut antrean bicara biasa. */
+  say(agent: AgentId, line: string): void {
+    this.speech.push({ agent, line });
+  }
+
+  /** Keadaan sekarang sebagai event, untuk tampilan yang baru tersambung. */
+  snapshot(): SimEvent[] {
+    const minute = Math.floor(this.clock.minute);
+    const out: SimEvent[] = [{ type: 'clock_tick', minute, phase: phaseAt(minute) }];
+    for (const a of this.agents) {
+      if (!a.present) {
+        out.push({ type: 'agent_state_changed', agent: a.id, activity: 'absent', room: null, text: '', path: [], snap: false });
+        continue;
+      }
+      out.push({ type: 'agent_state_changed', agent: a.id, activity: a.activity, room: roomAt(OFFICE, a.pos), text: a.text, path: [copy(a.pos)], snap: true });
+      if (a.path.length > 0) {
+        const dest = a.path[a.path.length - 1];
+        out.push({ type: 'agent_state_changed', agent: a.id, activity: a.activity, room: roomAt(OFFICE, dest), text: a.text, path: a.path.map(copy), snap: false });
+      }
+    }
+    const o = this.order;
+    if (o) {
+      out.push({ type: 'order_started', order: o.id, title: o.title, steps: o.steps.map((s) => s.label) });
+      out.push({ type: 'order_step_changed', order: o.id, stepIndex: o.step, paused: o.paused });
+    }
+    return out;
+  }
+
+  private startOrder(id: string, title: string, steps: OrderStep[], tasks: Record<number, string>, gated: boolean): SimEvent[] {
     if (!this.canAcceptOrder().ok) return [];
     this.out = [];
-    this.order = { id, step: 0, stage: 'steps', paused: null, holdLeft: this.holdFor(0, id), spoke: false, leaveLeft: 0 };
-    this.out.push({ type: 'order_started', order: id, title: ORDERS[id].title, steps: ORDERS[id].steps.map((s) => s.label) });
+    this.order = {
+      id, title, steps, tasks, gated, released: new Set(),
+      step: 0, stage: 'steps', paused: null, holdLeft: 0, spoke: false, leaveLeft: 0,
+    };
+    this.order.holdLeft = this.holdFor(0);
+    this.aiStatus.clear();
+    this.out.push({ type: 'order_started', order: id, title, steps: steps.map((s) => s.label) });
     this.out.push({ type: 'order_step_changed', order: id, stepIndex: 0, paused: null });
     this.updateModes();
     return this.out;
@@ -346,6 +427,10 @@ export class SimEngine {
   // ---------- kerja, berpikir, diskusi ----------
 
   private work(a: AgentRt): void {
+    if (a.id === 'ceo' && this.planning) {
+      this.setActivity(a, 'thinking', 'Menyusun rencana pesanan');
+      return;
+    }
     this.setActivity(a, 'working', WORK_TEXT[a.id as StaffId]);
     a.timer = 6 + this.rng() * 10;
   }
@@ -353,6 +438,7 @@ export class SimEngine {
   private updateDesk(dt: number): void {
     for (const a of this.agents) {
       if (a.mode !== 'desk' || !a.present || a.path.length > 0) continue;
+      if (a.id === 'ceo' && this.planning) continue;
       if (a.activity !== 'working' && a.activity !== 'thinking' && a.activity !== 'celebrating') continue;
       a.timer -= dt;
       if (a.timer > 0) continue;
@@ -372,7 +458,8 @@ export class SimEngine {
       return;
     }
     if (phaseAt(this.clock.minute) !== 'work' || this.time < this.nextDiscussAt) return;
-    const idle = this.agents.filter((a) => a.mode === 'desk' && a.present && a.path.length === 0 && (a.activity === 'working' || a.activity === 'thinking'));
+    const idle = this.agents.filter((a) => a.mode === 'desk' && a.present && a.path.length === 0 && (a.activity === 'working' || a.activity === 'thinking')
+      && !(a.id === 'ceo' && this.planning));
     const host = idle[Math.floor(this.rng() * idle.length)];
     const mates = host ? idle.filter((a) => a !== host && DEF[a.id].room === DEF[host.id].room) : [];
     const spot = host && this.spotBeside(OFFICE.desk[host.id as StaffId]);
@@ -411,8 +498,8 @@ export class SimEngine {
 
   // ---------- pesanan ----------
 
-  private stepKind(step: number, id: OrderId): StepKind {
-    const n = ORDERS[id].steps.length;
+  private stepKind(step: number): StepKind {
+    const n = this.order!.steps.length;
     if (step === 0) return 'intake';
     if (step === 1) return 'briefing';
     if (step === n - 1) return 'handover';
@@ -420,20 +507,20 @@ export class SimEngine {
     return 'work';
   }
 
-  private holdFor(step: number, id: OrderId): number {
-    return ORDER_HOLD[this.stepKind(step, id)];
+  private holdFor(step: number): number {
+    return ORDER_HOLD[this.stepKind(step)];
   }
 
   /** Apakah agent sedang dipakai langkah pesanan yang berjalan (tidak ditunda). */
   private claims(id: AgentId): boolean {
     const o = this.order;
-    return !!o && o.stage === 'steps' && !o.paused && ORDERS[o.id].steps[o.step].agents.includes(id);
+    return !!o && o.stage === 'steps' && !o.paused && o.steps[o.step].agents.includes(id);
   }
 
   private orderTarget(id: AgentId): Target {
     const o = this.order!;
-    const kind = this.stepKind(o.step, o.id);
-    const title = ORDERS[o.id].title;
+    const kind = this.stepKind(o.step);
+    const title = o.title;
     if (id === 'customer') {
       if (kind === 'intake') return { spot: OFFICE.pesananDesk, activity: 'chatting', text: `Memesan ${title}`, walkText: 'Menuju meja PESANAN' };
       if (kind === 'briefing') return { spot: CUSTOMER_MEETING_SPOT, activity: 'meeting', text: 'Menjelaskan kebutuhan', walkText: 'Menuju Ruang Rapat' };
@@ -446,7 +533,14 @@ export class SimEngine {
         spot: MEETING_SPOT[sid], activity: 'meeting',
         text: sid === 'maya' ? 'Menugaskan agent' : `Membahas ${title}`, walkText: 'Menuju Ruang Rapat',
       };
-      case 'work': return { spot: OFFICE.desk[sid], activity: 'working', text: `${WORK_TEXT[sid]} (${title})`, walkText: 'Menuju meja' };
+      case 'work': {
+        const task = o.tasks[o.step];
+        const ai = this.aiStatus.get(sid);
+        const spot = OFFICE.desk[sid], walkText = 'Menuju meja';
+        if (ai?.status === 'pending') return { spot, activity: 'thinking', text: `Berpikir: ${cut(ai.task, 40)}`, walkText };
+        if (ai?.status === 'streaming') return { spot, activity: 'working', text: `Mengetik: ${cut(ai.task, 40)}`, walkText };
+        return { spot, activity: 'working', text: task ? `Mengerjakan: ${cut(task, 40)}` : `${WORK_TEXT[sid]} (${title})`, walkText };
+      }
       case 'review': return { spot: MEETING_SPOT[sid], activity: 'meeting', text: 'Memeriksa hasil bersama', walkText: 'Menuju Ruang Rapat' };
       case 'handover': return { spot: CEO_HANDOVER_SPOT, activity: 'chatting', text: 'Menyerahkan hasil', walkText: 'Menuju lobby' };
     }
@@ -470,26 +564,27 @@ export class SimEngine {
     const paused = phase === 'break' ? 'istirahat' : phase === 'meeting' ? 'rapat' : null;
     if (paused !== o.paused) {
       o.paused = paused;
-      o.holdLeft = this.holdFor(o.step, o.id);
+      o.holdLeft = this.holdFor(o.step);
       o.spoke = false;
       this.out.push({ type: 'order_step_changed', order: o.id, stepIndex: o.step, paused });
     }
     if (o.paused) return;
 
-    const ready = ORDERS[o.id].steps[o.step].agents.every((id) => {
+    const ready = o.steps[o.step].agents.every((id) => {
       const a = this.rt(id);
       return a.present && a.mode === 'order' && a.path.length === 0;
     });
     if (!ready) return;
     if (!o.spoke) { this.queueOrderLines(); o.spoke = true; }
     o.holdLeft -= dt;
-    if (o.holdLeft <= 0) this.completeStep();
+    const waitingForAi = o.gated && this.stepKind(o.step) === 'work' && !o.released.has(o.step);
+    if (o.holdLeft <= 0 && !waitingForAi) this.completeStep();
   }
 
   private queueOrderLines(): void {
     const o = this.order!;
-    const title = ORDERS[o.id].title;
-    switch (this.stepKind(o.step, o.id)) {
+    const title = o.title;
+    switch (this.stepKind(o.step)) {
       case 'intake':
         this.speech.push({ agent: 'ceo', line: 'Selamat datang! Ada yang bisa kami bantu?' });
         this.speech.push({ agent: 'customer', line: `Saya mau pesan ${title.charAt(0).toLowerCase()}${title.slice(1)}.` });
@@ -504,8 +599,8 @@ export class SimEngine {
 
   private completeStep(): void {
     const o = this.order!;
-    const steps = ORDERS[o.id].steps;
-    if (this.stepKind(o.step, o.id) === 'work') {
+    const steps = o.steps;
+    if (this.stepKind(o.step) === 'work') {
       for (const id of steps[o.step].agents) {
         const a = this.rt(id);
         a.mode = 'desk';
@@ -515,7 +610,7 @@ export class SimEngine {
     }
     o.step++;
     if (o.step < steps.length) {
-      o.holdLeft = this.holdFor(o.step, o.id);
+      o.holdLeft = this.holdFor(o.step);
       o.spoke = false;
       this.out.push({ type: 'order_step_changed', order: o.id, stepIndex: o.step, paused: null });
       // yang ikut lagi di langkah baru langsung menuju tempat barunya
@@ -530,6 +625,7 @@ export class SimEngine {
   private finishOrder(cancelled: boolean): void {
     const o = this.order!;
     this.order = null;
+    this.aiStatus.clear();
     this.speech = this.speech.filter((s) => s.agent !== 'customer');
     const c = this.rt('customer');
     if (c.present) this.hide(c);
@@ -546,7 +642,7 @@ export class SimEngine {
     if (this.time - this.lastSpeech < SPEECH_GAP_SECONDS) return;
     while (this.speech.length > 0) {
       const p = this.speech.shift()!;
-      if (this.rt(p.agent).present) { this.say(p.agent, p.line); return; }
+      if (this.rt(p.agent).present) { this.speakNow(p.agent, p.line); return; }
     }
     const d = this.discussion;
     if (d && d.endAt !== null && d.lines < 2) {
@@ -568,10 +664,10 @@ export class SimEngine {
     const lines = CHAT_LINES[id];
     let i = Math.floor(this.rng() * lines.length);
     if (lines[i] === this.lastLine[id]) i = (i + 1) % lines.length;
-    this.say(id, lines[i]);
+    this.speakNow(id, lines[i]);
   }
 
-  private say(id: AgentId, line: string): void {
+  private speakNow(id: AgentId, line: string): void {
     this.out.push({ type: 'agent_said', agent: id, line });
     this.lastSpeech = this.time;
     this.lastLine[id] = line;
@@ -603,6 +699,7 @@ export class SimEngine {
 
   private emit(a: AgentRt, activity: Activity, text: string, path: Vec2[], snap: boolean, room: RoomId | null): void {
     if (activity !== 'absent') a.activity = activity;
+    a.text = text;
     this.out.push({ type: 'agent_state_changed', agent: a.id, activity, room, text, path: path.map(copy), snap });
   }
 }
