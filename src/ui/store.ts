@@ -3,7 +3,10 @@ import type { Activity, AgentId, Phase, RoomId, SimEvent } from '../sim/types';
 
 export interface ActiveOrder { id: string; title: string; steps: { label: string; done: boolean }[]; current: number; paused: 'istirahat' | 'rapat' | null }
 export type ChatMsg = Extract<SimEvent, { type: 'chat_message' }>;
-export interface AgentView { activity: Activity; text: string; room: RoomId | null; lastSaid?: string }
+export interface AgentView {
+  activity: Activity; text: string; room: RoomId | null; lastSaid?: string;
+  lastResult?: { resultId: string; summary: string };
+}
 export interface UiState {
   minute: number; phase: Phase;
   agents: Record<AgentId, AgentView>;
@@ -41,6 +44,8 @@ export function reduce(s: UiState, e: SimEvent): UiState {
       };
     case 'order_finished':
       return { ...s, order: null };
+    case 'result_ready':
+      return { ...s, agents: { ...s.agents, [e.agent]: { ...s.agents[e.agent], lastResult: { resultId: e.resultId, summary: e.summary } } } };
     case 'chat_message':
       if (s.chat.some((m) => m.id === e.id)) return s;
       return { ...s, chat: [...s.chat, e].slice(-CHAT_LIMIT) };

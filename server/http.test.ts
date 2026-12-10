@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
+import { SimEngine } from '../src/sim/engine';
 import { startServer } from './http';
 import { Office } from './office';
 import type { ServerMsg } from './protocol';
@@ -61,5 +62,27 @@ describe('startServer', () => {
     });
     expect(result).toBe('ditolak');
     expect(c.msgs).toEqual([]);
+  });
+
+  it('GET /api/results/:id: hasil ada sebagai teks, selain itu 404', async () => {
+    const office = new Office(new SimEngine({ rng: () => 0.5 }));
+    const srv = await startServer(office, { port: 0, ai: () => ({ ready: false, reason: 'x' }), results: (id) => (id === 'o1-2-alex' ? '<h1>Hai</h1>' : null) });
+    try {
+      const ok = await fetch(`http://127.0.0.1:${srv.port}/api/results/o1-2-alex`);
+      expect(ok.status).toBe(200);
+      expect(ok.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+      expect(ok.headers.get('x-content-type-options')).toBe('nosniff');
+      expect(await ok.text()).toBe('<h1>Hai</h1>');
+      const missing = await fetch(`http://127.0.0.1:${srv.port}/api/results/tidak-ada`);
+      expect(missing.status).toBe(404);
+      expect(await missing.text()).toBe('Hasil tidak ditemukan');
+      const { request } = await import('node:http');
+      const status = await new Promise<number>((resolve) => {
+        request({ host: '127.0.0.1', port: srv.port, path: '/api/results/../../etc' }, (r) => { r.resume(); resolve(r.statusCode ?? 0); }).end();
+      });
+      expect(status).toBe(404);
+    } finally {
+      await srv.close();
+    }
   });
 });

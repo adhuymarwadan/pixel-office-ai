@@ -5,6 +5,9 @@ import type { AiJob } from './ai/queue';
 import { loadConfig } from './config';
 import { Office } from './office';
 import { Orchestrator } from './orchestrator';
+import { ResultStore } from './results';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 function mulberry32(seed: number): () => number {
   let a = seed;
@@ -35,7 +38,7 @@ function setup(answers: string[], ready = true) {
     }),
   };
   const cfg = loadConfig(ready ? { AI_API_KEY: 'k' } : {});
-  return { office, events, queue, planningSeen, orch: new Orchestrator(office, queue, cfg) };
+  return { office, events, queue, planningSeen, orch: new Orchestrator(office, queue, cfg, new ResultStore(join(tmpdir(), 'pixel-office-tidak-dipakai'))) };
 }
 
 const ceoChats = (events: SimEvent[]) =>

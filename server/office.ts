@@ -4,6 +4,7 @@ import type { AiInfo, ClientCmd, ServerMsg } from './protocol';
 
 type ChatEvent = Extract<SimEvent, { type: 'chat_message' }>;
 type CostEvent = Extract<SimEvent, { type: 'cost_updated' }>;
+type ResultEvent = Extract<SimEvent, { type: 'result_ready' }>;
 const CHAT_HISTORY = 50;
 
 /** Kantor yang berjalan di server: membungkus SimEngine, menyiarkan event, dan menyimpan riwayat chat. */
@@ -99,6 +100,10 @@ export class Office {
 
   setAiStatus(agent: StaffId, status: AiStatus, task: string): void {
     this.emit(this.engine.setAiStatus(agent, status, task));
+  }
+
+  resultReady(e: Omit<ResultEvent, 'type'>): void {
+    this.emit([{ type: 'result_ready', ...e }]);
   }
 
   say(agent: AgentId, line: string): void {

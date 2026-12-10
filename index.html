@@ -40,6 +40,14 @@
       .chat .send { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
       .chat .send .reason { color: var(--mute); font-size: 12px; margin-right: auto; }
       .chat .send .primary { width: auto; padding: 4px 14px; }
+      .chat .att { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 5px; padding: 5px 6px; background: #fff; border: 1px solid var(--line); border-radius: 5px; font-size: 12px; }
+      .chat .att-title { flex: 1 1 100%; font-weight: 600; }
+      .chat .att button { padding: 2px 8px; font-size: 12px; }
+      .chat .att a, .panel a { color: #4a4766; font-size: 12px; }
+      .modal-back { position: fixed; inset: 0; background: rgba(30, 28, 40, 0.45); display: flex; align-items: center; justify-content: center; z-index: 20; }
+      .modal { width: min(920px, 92vw); height: min(86vh, 900px); display: flex; flex-direction: column; gap: 8px; }
+      .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+      .modal iframe { flex: 1; width: 100%; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
       .steps { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
       .steps li { color: var(--mute); }
       .steps li.done { color: #2f7a4f; }

@@ -12,7 +12,14 @@ export async function startServer(
   office: Office,
   opts: { port: number; ai: () => AiInfo; results?: (id: string) => string | null },
 ): Promise<{ port: number; close(): Promise<void> }> {
-  const http = createServer((_req, res) => {
+  const http = createServer((req, res) => {
+    const m = req.method === 'GET' ? /^\/api\/results\/([^/?]+)$/.exec((req.url ?? '').split('?')[0]) : null;
+    if (m) {
+      const text = opts.results?.(m[1]) ?? null;
+      res.writeHead(text === null ? 404 : 200, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
+      res.end(text ?? 'Hasil tidak ditemukan');
+      return;
+    }
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Tidak ditemukan');
   });

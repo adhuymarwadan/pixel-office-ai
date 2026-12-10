@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChatPanel } from './ChatPanel';
 import type { ChatMsg } from './store';
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const msg = (id: string, from: ChatMsg['from'], text: string): ChatMsg => ({ type: 'chat_message', id, from, text, attachments: [] });
 
@@ -45,5 +45,28 @@ describe('ChatPanel', () => {
   it('kotak teks dibatasi 500 karakter', () => {
     render(<ChatPanel messages={[]} check={{ ok: true }} onSend={() => {}} />);
     expect(screen.getByRole('textbox').getAttribute('maxlength')).toBe('500');
+  });
+
+  it('lampiran: Pratinjau membuka iframe sandbox dengan CSP, Buka teks menuju hasil', async () => {
+    const fetchMock = vi.fn(async () => new Response('```html\n<h1>Belajar</h1>\n```'));
+    vi.stubGlobal('fetch', fetchMock);
+    const m: ChatMsg = { ...msg('c3', 'alex', 'Halaman selesai'), attachments: [{ resultId: 'o1-4-alex', title: 'Alex: Membuat HTML', preview: 'html' }] };
+    render(<ChatPanel messages={[m]} check={{ ok: true }} onSend={() => {}} />);
+    expect(screen.getByRole('link', { name: 'Buka teks' }).getAttribute('href')).toBe('/api/results/o1-4-alex');
+    await userEvent.click(screen.getByRole('button', { name: 'Pratinjau' }));
+    const frame = await screen.findByTitle('Alex: Membuat HTML');
+    expect(fetchMock).toHaveBeenCalledWith('/api/results/o1-4-alex');
+    expect(frame.getAttribute('sandbox')).toBe('');
+    expect(frame.getAttribute('srcdoc')).toContain('Content-Security-Policy');
+    expect(frame.getAttribute('srcdoc')).toContain('<h1>Belajar</h1>');
+    await userEvent.click(screen.getByRole('button', { name: 'Tutup' }));
+    expect(screen.queryByTitle('Alex: Membuat HTML')).toBeNull();
+  });
+
+  it('lampiran tanpa pratinjau hanya punya Buka teks', () => {
+    const m: ChatMsg = { ...msg('c4', 'michael', 'Kebutuhan siap'), attachments: [{ resultId: 'o1-2-michael', title: 'Michael: Riset', preview: null }] };
+    render(<ChatPanel messages={[m]} check={{ ok: true }} onSend={() => {}} />);
+    expect(screen.queryByRole('button', { name: 'Pratinjau' })).toBeNull();
+    expect(screen.getByText('Michael: Riset')).toBeTruthy();
   });
 });

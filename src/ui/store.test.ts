@@ -66,4 +66,9 @@ describe('reduce', () => {
     expect(s.chat).toHaveLength(50);
     expect(s.chat[0].id).toBe('c11');
   });
+
+  it('result_ready disimpan sebagai hasil terakhir agent', () => {
+    const s = reduce(initialState, { type: 'result_ready', agent: 'alex', order: 'o1', stepIndex: 4, summary: 'Halaman selesai', resultId: 'o1-4-alex' });
+    expect(s.agents.alex.lastResult).toEqual({ resultId: 'o1-4-alex', summary: 'Halaman selesai' });
+  });
 });
