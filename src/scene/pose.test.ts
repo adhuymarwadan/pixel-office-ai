@@ -58,3 +58,29 @@ describe('shownActivity', () => {
     expect(shownActivity('working', false, false)).toBe('working');
   });
 });
+
+describe('sofa lobby', () => {
+  const front = { x: 28.5, z: 22.5 };
+
+  it('customer menunggu di depan sofa duduk di dudukan sofa', async () => {
+    const { sofaSeat } = await import('./pose');
+    const seat = sofaSeat('waiting', false, front, front)!;
+    expect(seat.x).toBe(28.5);
+    expect(seat.z).toBeGreaterThan(23);
+    expect(seat.z).toBeLessThan(23.6);
+  });
+
+  it('tidak duduk saat berjalan, beraktivitas lain, atau di tempat lain', async () => {
+    const { sofaSeat } = await import('./pose');
+    expect(sofaSeat('waiting', true, front, front)).toBeNull();
+    expect(sofaSeat('chatting', false, front, front)).toBeNull();
+    expect(sofaSeat('waiting', false, { x: 10.5, z: 10.5 }, front)).toBeNull();
+  });
+
+  it('pose di sofa: duduk', async () => {
+    const { sofaPose } = await import('./pose');
+    const p = sofaPose(1);
+    expect(p.legL).toBeCloseTo(Math.PI / 2);
+    expect(p.legR).toBeCloseTo(Math.PI / 2);
+  });
+});

@@ -29,6 +29,15 @@ describe('OrderControls', () => {
     expect(onAccept).toHaveBeenCalledWith('apk');
   });
 
+  it('menu yang terbuka tertutup saat tombol nonaktif dan tidak muncul lagi sendiri', async () => {
+    const { rerender } = render(<OrderControls check={{ ok: true }} order={null} onAccept={() => {}} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Terima pesanan' }));
+    expect(screen.getByRole('button', { name: 'Website sistem' })).toBeTruthy();
+    rerender(<OrderControls check={{ ok: false, reason: 'Sedang istirahat' }} order={null} onAccept={() => {}} />);
+    rerender(<OrderControls check={{ ok: true }} order={null} onAccept={() => {}} />);
+    expect(screen.queryByRole('button', { name: 'Website sistem' })).toBeNull();
+  });
+
   it('saat pesanan berjalan: tombol nonaktif dan kartu menampilkan langkah', () => {
     render(<OrderControls check={{ ok: true }} order={order(null)} onAccept={() => {}} />);
     expect(screen.getByRole('button', { name: 'Terima pesanan' })).toHaveProperty('disabled', true);

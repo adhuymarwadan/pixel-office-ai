@@ -258,3 +258,16 @@ export function buildOffice(map: OfficeMap): THREE.Group {
   for (const f of map.furniture) g.add(furniture(f));
   return g;
 }
+
+/** Buang geometri, material, dan tekstur semua mesh di bawah root. */
+export function disposeTree(root: THREE.Object3D): void {
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    m.geometry?.dispose();
+    const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
+    for (const mt of mats) {
+      for (const v of Object.values(mt)) if (v instanceof THREE.Texture) v.dispose();
+      mt.dispose();
+    }
+  });
+}

@@ -25,8 +25,9 @@ const ORDER_OPEN = 480;         // pesanan boleh diterima 08:00 ...
 const ORDER_CLOSE = 960;        // ... sampai sebelum 16:00
 
 // Lama tiap jenis langkah pesanan (detik nyata) setelah semua yang terlibat tiba di tempat.
-// Disetel agar pesanan terpanjang yang diterima di akhir 15:59 selesai paling lambat 16:58 (tes 20 seed).
-const ORDER_HOLD = { intake: 2, briefing: 3, work: 3, review: 2, handover: 2 } as const;
+// Disetel agar pesanan terpanjang yang diterima di akhir 15:59 selesai paling lambat 16:58 (tes 20 seed),
+// termasuk jeda perayaan agent langkah kerja terakhir sebelum ke ruang rapat.
+const ORDER_HOLD = { intake: 2, briefing: 3, work: 2.5, review: 2, handover: 2 } as const;
 const CELEBRATE_SECONDS = 2;
 
 const cell = (x: number, z: number): Vec2 => ({ x: x + 0.5, z: z + 0.5 });
@@ -212,6 +213,7 @@ export class SimEngine {
     if (phase === 'departure') return a.present ? 'exit' : 'absent';
     if (phase === 'break') return a.present || m >= this.arrivalOf(a) ? 'lounge' : 'absent';
     if (phase === 'meeting') return a.present || m >= this.arrivalOf(a) ? 'meeting' : 'absent';
+    if (a.mode === 'desk' && a.activity === 'celebrating' && a.timer > 0) return 'desk';  // selesaikan dulu perayaan
     if (this.claims(a.id)) return 'order';
     if (!a.present && m < this.arrivalOf(a)) return 'absent';
     if (a.id === 'maya') {

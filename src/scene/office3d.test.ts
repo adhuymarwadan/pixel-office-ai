@@ -48,3 +48,26 @@ describe('buildOffice', () => {
     }
   });
 });
+
+describe('disposeTree', () => {
+  it('membuang geometri, material, dan tekstur', async () => {
+    const { disposeTree } = await import('./office3d');
+    const g = buildOffice(OFFICE);
+    const all = new Set<THREE.EventDispatcher<{ dispose: object }>>();
+    let textures = 0;
+    g.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.geometry) all.add(mesh.geometry);
+      const m = mesh.material;
+      for (const mt of Array.isArray(m) ? m : m ? [m] : []) {
+        all.add(mt);
+        for (const v of Object.values(mt)) if (v instanceof THREE.Texture) { all.add(v); textures++; }
+      }
+    });
+    expect(textures).toBeGreaterThan(0);
+    const gone = new Set<unknown>();
+    for (const d of all) d.addEventListener('dispose', () => gone.add(d));
+    disposeTree(g);
+    expect(gone.size).toBe(all.size);
+  });
+});

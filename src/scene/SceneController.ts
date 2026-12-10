@@ -5,10 +5,10 @@ import { ROSTER } from '../sim/roster';
 import type { Activity, AgentId, SimEvent, Vec2 } from '../sim/types';
 import { CAMERA_DEFAULT, cameraOffset, clampCamera, viewHeight, type CameraState } from './cameraMath';
 import { applyPose, buildCharacter } from './character';
-import { BUBBLE_SECONDS, type LabelInfo } from './labels';
+import { BUBBLE_SECONDS, clockJumped, type LabelInfo } from './labels';
 import { stepWalker, yawDelta, type Walker } from './motion';
-import { buildOffice } from './office3d';
-import { poseFor, shownActivity } from './pose';
+import { buildOffice, disposeTree } from './office3d';
+import { poseFor, shownActivity, sofaPose, sofaSeat } from './pose';
 
 const PIXEL_SCALE = 3;          // render 1/3 resolusi lalu diperbesar tanpa penghalusan
 const CAMERA_DISTANCE = 80;
@@ -46,6 +46,7 @@ export class SceneController {
   private drag: { x: number; y: number; moved: number } | null = null;
   private pickCb: ((id: AgentId | null) => void) | null = null;
   private time = 0;
+  private minute: number | null = null;
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly map: OfficeMap = OFFICE) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
@@ -95,6 +96,12 @@ export class SceneController {
 
   /** Terima event simulasi: atur jalur, aktivitas, teks papan, dan balon bicara. */
   handleEvent(e: SimEvent): void {
+    if (e.type === 'clock_tick') {
+      // setelah lompat jam, balon dari waktu sebelumnya tidak ikut terbawa
+      if (clockJumped(this.minute, e.minute)) for (const c of this.chars.values()) c.bubbleLeft = 0;
+      this.minute = e.minute;
+      return;
+    }
     if (e.type === 'agent_said') {
       const c = this.chars.get(e.agent);
       if (c) { c.bubble = e.line; c.bubbleLeft = BUBBLE_SECONDS; }
@@ -152,13 +159,16 @@ export class SceneController {
       if (!c.group.visible) continue;
       c.walker = stepWalker(c.walker, dt);
       const walking = c.walker.path.length > 0;
-      const want = walking ? c.walker.yaw : this.idleYaw(c);
+      const sofa = sofaSeat(c.activity, walking, c.walker.pos, this.map.lobbySofa);
+      const want = walking ? c.walker.yaw : sofa ? Math.PI : this.idleYaw(c);   // sandaran sofa lobby di sisi +z
       c.yaw += yawDelta(c.yaw, want) * Math.min(1, dt * TURN_RATE);
       c.bubbleLeft = Math.max(0, c.bubbleLeft - dt);
+      const t = this.time + c.phase;
       const activity = shownActivity(c.activity, walking, this.onMeetingSeat(c.walker.pos));
-      applyPose(c.group, poseFor(activity, c.id, this.time + c.phase));
-      c.group.position.x = c.walker.pos.x;
-      c.group.position.z = c.walker.pos.z;
+      applyPose(c.group, sofa ? sofaPose(t) : poseFor(activity, c.id, t));
+      const at = sofa ?? c.walker.pos;
+      c.group.position.x = at.x;
+      c.group.position.z = at.z;
       c.group.rotation.y = c.yaw;
     }
     this.renderer.render(this.scene, this.camera);
@@ -170,12 +180,7 @@ export class SceneController {
     this.canvas.removeEventListener('pointerup', this.onUp);
     this.canvas.removeEventListener('pointercancel', this.onCancel);
     this.canvas.removeEventListener('wheel', this.onWheel);
-    this.scene.traverse((o) => {
-      const m = o as THREE.Mesh;
-      m.geometry?.dispose();
-      const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
-      for (const mt of mats) mt.dispose();
-    });
+    disposeTree(this.scene);
     this.renderer.dispose();
   }
 

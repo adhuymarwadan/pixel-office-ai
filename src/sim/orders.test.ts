@@ -128,6 +128,25 @@ describe('alur pesanan', () => {
     expect(log[log.length - 1].e).toEqual({ type: 'order_finished', order: 'website', cancelled: false });
   });
 
+  it.each(IDS)('%s: agent langkah kerja terakhir sempat merayakan sebelum menuju ruang rapat', (id) => {
+    const e = new SimEngine({ rng: mulberry32(3) });
+    e.jumpTo(540);
+    e.acceptOrder(id);
+    let t = 0;
+    let celebratedAt: number | null = null;
+    let leftAt: number | null = null;
+    for (let i = 0; i < 20000 && leftAt === null; i++) {
+      t += 0.1;
+      for (const ev of e.advance(0.1)) {
+        if (ev.type !== 'agent_state_changed' || ev.agent !== 'david') continue;
+        if (ev.activity === 'celebrating') celebratedAt = t;
+        else if (celebratedAt !== null) leftAt = t;
+      }
+    }
+    expect(celebratedAt).not.toBeNull();
+    expect(leftAt! - celebratedAt!).toBeGreaterThanOrEqual(1.9);
+  });
+
   it('pesanan kedua saat pesanan aktif ditolak', () => {
     const e = new SimEngine({ rng: mulberry32(1) });
     e.jumpTo(600);

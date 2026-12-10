@@ -11,6 +11,7 @@ const BUSY = 'Pesanan lain sedang berjalan';
 export function OrderControls({ check, order, onAccept }: Props) {
   const [open, setOpen] = useState(false);
   const reason = order ? BUSY : check.ok ? null : check.reason;
+  if (open && reason !== null) setOpen(false);   // tombol nonaktif menutup menu agar tidak muncul lagi sendiri
   const showMenu = open && reason === null;
   return (
     <div className="orders">

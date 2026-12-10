@@ -1,4 +1,4 @@
-import type { Activity, AgentId } from '../sim/types';
+import type { Activity, AgentId, Vec2 } from '../sim/types';
 
 /**
  * Pose karakter. Lengan dan kaki dalam radian: positif = terangkat/berayun ke depan
@@ -79,4 +79,18 @@ export function shownActivity(activity: Activity, walking: boolean, onMeetingSea
   if (activity === 'walking') return 'waiting';
   if (activity === 'meeting' && !onMeetingSeat) return 'discussing';
   return activity;
+}
+
+const SOFA_SHIFT = 0.85;   // dari sel di depan sofa lobby ke dudukannya (arah +z)
+
+/** Customer yang menunggu di depan sofa lobby tampil duduk di dudukan sofa; null bila tidak. */
+export function sofaSeat(activity: Activity, walking: boolean, pos: Vec2, sofaFront: Vec2): Vec2 | null {
+  if (walking || activity !== 'waiting') return null;
+  if (Math.abs(pos.x - sofaFront.x) > 0.1 || Math.abs(pos.z - sofaFront.z) > 0.1) return null;
+  return { x: pos.x, z: pos.z + SOFA_SHIFT };
+}
+
+/** Duduk menunggu di sofa, tangan di pangkuan. */
+export function sofaPose(t: number): Pose {
+  return { armL: 0.9, armR: 0.9, legL: SIT, legR: SIT, headTilt: s(t * 0.7) * 0.05, bob: 0 };
 }
