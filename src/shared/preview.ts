@@ -5,7 +5,8 @@ export type Preview = { kind: 'html' | 'svg'; code: string };
 export const CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:";
 
 export function extractPreview(text: string): Preview | null {
-  const block = /```(html|svg)[^\n]*\n([\s\S]*?)```/i.exec(text);
+  // blok tertutup; bila jawaban terpotong batas token, blok terbuka sampai akhir teks
+  const block = /```(html|svg)[^\n]*\n([\s\S]*?)```/i.exec(text) ?? /```(html|svg)[^\n]*\n([\s\S]*\S[\s\S]*)$/i.exec(text);
   const raw = /<svg[\s>][\s\S]*?<\/svg>/i.exec(text);
   if (block && (!raw || block.index <= raw.index)) {
     return { kind: block[1].toLowerCase() as Preview['kind'], code: block[2].trim() };

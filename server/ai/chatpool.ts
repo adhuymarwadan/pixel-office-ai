@@ -8,6 +8,7 @@ import type { AiQueue } from './queue';
 
 const STOCK = 2;
 const MAX_CHARS = 120;
+const MAX_TOKENS = 600;   // satu kalimat, tapi model yang berpikir dulu butuh ruang
 const STAFF = ROSTER.map((d) => d.id).filter((id): id is StaffId => id !== 'customer');
 
 /** Rapikan jawaban model menjadi satu kalimat bicara. */
@@ -43,7 +44,7 @@ export class ChatPool {
     try {
       const { minute, phase } = this.clock();
       const r = await this.queue.run({
-        priority: 'chat', model: this.cfg.models.chat, maxTokens: 80,
+        priority: 'chat', model: this.cfg.models.chat, maxTokens: MAX_TOKENS,
         messages: chatLineMessages(agent, minute, phase, this.memory.recent(agent)),
       });
       const line = cleanLine(r.text);

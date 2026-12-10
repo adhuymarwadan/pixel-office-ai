@@ -26,6 +26,7 @@ describe('ChatPool', () => {
     const job = queue.run.mock.calls[0][0];
     expect(job.priority).toBe('chat');
     expect(job.model).toBe('orcarouter/free');
+    expect(job.maxTokens).toBe(600);   // model yang berpikir dulu butuh ruang sebelum menjawab
     const agent = job.messages[0].content.match(/Kamu adalah (\w+)/)![1].toLowerCase() as 'ceo';
     expect(pool.take(agent)).toBe('Halo semua!');
     expect(pool.take(agent)).toBeUndefined();

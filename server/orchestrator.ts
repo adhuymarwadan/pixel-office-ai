@@ -9,6 +9,7 @@ import type { ResultStore } from './results';
 
 const PLAN_FAILED = 'Maaf, saya gagal menyusun rencana. Coba tulis ulang permintaannya.';
 const CANCELLED = 'Pesanan dibatalkan karena waktu kantor berubah. Hasil yang sudah jadi tetap tersimpan.';
+const CEO_MAX_TOKENS = 3000;   // ruang untuk model yang berpikir dulu sebelum menulis JSON
 const FIRST_WORK_STEP = 2;   // langkah 0 penerimaan, 1 rapat; langkah kerja rencana ke-i = stepIndex i + 2
 
 interface Plan { reply: string; title: string; steps: PlanStep[] }
@@ -124,7 +125,7 @@ export class Orchestrator {
   private async makePlan(text: string): Promise<Plan | string> {
     const messages: Message[] = ceoMessages(text);
     try {
-      const first = await this.queue.run({ priority: 'order', model: this.cfg.models.ceo, messages, maxTokens: 1200 });
+      const first = await this.queue.run({ priority: 'order', model: this.cfg.models.ceo, messages, maxTokens: CEO_MAX_TOKENS });
       const p1 = parsePlan(first.text);
       if (p1.ok) return p1;
       const retry: Message[] = [
@@ -132,7 +133,7 @@ export class Orchestrator {
         { role: 'assistant', content: first.text.slice(0, 2000) },
         { role: 'user', content: `Jawaban tadi ditolak: ${p1.reason}. Balas lagi HANYA dengan satu objek JSON sesuai format.` },
       ];
-      const second = await this.queue.run({ priority: 'order', model: this.cfg.models.ceo, messages: retry, maxTokens: 1200 });
+      const second = await this.queue.run({ priority: 'order', model: this.cfg.models.ceo, messages: retry, maxTokens: CEO_MAX_TOKENS });
       const p2 = parsePlan(second.text);
       return p2.ok ? p2 : PLAN_FAILED;
     } catch (e) {

@@ -53,7 +53,7 @@ describe('Orchestrator.handleChat', () => {
     expect(started.steps).toHaveLength(6);
     expect(started.title).toBe('Landing page pendidikan');
     expect(planningSeen).toEqual(['ya']);
-    expect(queue.run.mock.calls[0][0]).toMatchObject({ priority: 'order', maxTokens: 1200 });
+    expect(queue.run.mock.calls[0][0]).toMatchObject({ priority: 'order', maxTokens: 3000 });
     expect(office.canAcceptOrder()).toEqual({ ok: false, reason: 'Pesanan lain sedang berjalan' });
   });
 

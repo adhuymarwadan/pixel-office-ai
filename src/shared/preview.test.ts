@@ -11,6 +11,14 @@ describe('extractPreview', () => {
     expect(extractPreview('Poster: <svg viewBox="0 0 10 10"></svg> selesai')).toEqual({ kind: 'svg', code: '<svg viewBox="0 0 10 10"></svg>' });
   });
 
+  it('blok yang terpotong di akhir jawaban tetap jadi pratinjau', () => {
+    expect(extractPreview('Siap!\n```html\n<!DOCTYPE html><html><body><h1>Belajar</h1><p>pot')).toEqual({ kind: 'html', code: '<!DOCTYPE html><html><body><h1>Belajar</h1><p>pot' });
+    expect(extractPreview('```svg\n<svg viewBox="0 0 8 11"><rect')).toEqual({ kind: 'svg', code: '<svg viewBox="0 0 8 11"><rect' });
+    expect(extractPreview('```html\n   ')).toBeNull();
+    // HTML terpotong yang memuat ikon <svg> tetap dianggap halaman HTML
+    expect(extractPreview('```html\n<body><svg viewBox="0 0 1 1"></svg><p>pot')?.kind).toBe('html');
+  });
+
   it('teks biasa tidak punya pratinjau', () => {
     expect(extractPreview('Kebutuhan: judul, menu, kontak.')).toBeNull();
   });
