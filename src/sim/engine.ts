@@ -87,6 +87,7 @@ interface OrderRt {
 export class SimEngine {
   readonly clock = new SimClock();
   private readonly rng: () => number;
+  private readonly pickLine: ((id: StaffId) => string | undefined) | undefined;
   private readonly agents: AgentRt[];
   private out: SimEvent[] = [];
   private time = 0;                       // detik nyata yang sudah berjalan
@@ -102,8 +103,9 @@ export class SimEngine {
   private planning = false;
   private aiStatus = new Map<StaffId, { status: Exclude<AiStatus, null>; task: string }>();
 
-  constructor(opts?: { rng?: () => number }) {
+  constructor(opts?: { rng?: () => number; pickLine?: (id: StaffId) => string | undefined }) {
     this.rng = opts?.rng ?? Math.random;
+    this.pickLine = opts?.pickLine;
     this.agents = ROSTER.map((def, index) => ({
       id: def.id, index, present: false, pos: copy(OFFICE.entrance), path: [], mode: 'absent', activity: 'absent', text: '', timer: 0,
     }));
@@ -661,6 +663,8 @@ export class SimEngine {
 
   private sayRandom(id: AgentId): void {
     if (!isStaff(id)) return;
+    const ai = this.pickLine?.(id);   // kalimat AI bila ada; selain itu kalimat skrip v1
+    if (ai) { this.speakNow(id, ai); return; }
     const lines = CHAT_LINES[id];
     let i = Math.floor(this.rng() * lines.length);
     if (lines[i] === this.lastLine[id]) i = (i + 1) % lines.length;
