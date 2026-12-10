@@ -72,3 +72,11 @@ export function poseFor(activity: Activity, agent: AgentId, t: number): Pose {
       return { armL: 0, armR: 0, legL: 0, legR: 0, headTilt: 0, bob: 0 };
   }
 }
+
+/** Aktivitas yang dipakai untuk pose. Rapat hanya duduk di kursi rapat; selain itu (CEO, Maya, customer di ujung meja) berdiri berdiskusi. */
+export function shownActivity(activity: Activity, walking: boolean, onMeetingSeat: boolean): Activity {
+  if (walking) return 'walking';
+  if (activity === 'walking') return 'waiting';
+  if (activity === 'meeting' && !onMeetingSeat) return 'discussing';
+  return activity;
+}

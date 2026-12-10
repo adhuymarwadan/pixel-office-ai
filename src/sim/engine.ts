@@ -25,8 +25,8 @@ const ORDER_OPEN = 480;         // pesanan boleh diterima 08:00 ...
 const ORDER_CLOSE = 960;        // ... sampai sebelum 16:00
 
 // Lama tiap jenis langkah pesanan (detik nyata) setelah semua yang terlibat tiba di tempat.
-// Disetel agar pesanan terpanjang yang diterima 15:59 selesai sebelum 17:00.
-const ORDER_HOLD = { intake: 2, briefing: 3, work: 4, review: 2, handover: 2 } as const;
+// Disetel agar pesanan terpanjang yang diterima di akhir 15:59 selesai paling lambat 16:58 (tes 20 seed).
+const ORDER_HOLD = { intake: 2, briefing: 3, work: 3, review: 2, handover: 2 } as const;
 const CELEBRATE_SECONDS = 2;
 
 const cell = (x: number, z: number): Vec2 => ({ x: x + 0.5, z: z + 0.5 });

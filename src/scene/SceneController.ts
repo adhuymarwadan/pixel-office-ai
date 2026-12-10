@@ -8,7 +8,7 @@ import { applyPose, buildCharacter } from './character';
 import { BUBBLE_SECONDS, type LabelInfo } from './labels';
 import { stepWalker, yawDelta, type Walker } from './motion';
 import { buildOffice } from './office3d';
-import { poseFor } from './pose';
+import { poseFor, shownActivity } from './pose';
 
 const PIXEL_SCALE = 3;          // render 1/3 resolusi lalu diperbesar tanpa penghalusan
 const CAMERA_DISTANCE = 80;
@@ -155,7 +155,7 @@ export class SceneController {
       const want = walking ? c.walker.yaw : this.idleYaw(c);
       c.yaw += yawDelta(c.yaw, want) * Math.min(1, dt * TURN_RATE);
       c.bubbleLeft = Math.max(0, c.bubbleLeft - dt);
-      const activity: Activity = walking ? 'walking' : c.activity === 'walking' ? 'waiting' : c.activity;
+      const activity = shownActivity(c.activity, walking, this.onMeetingSeat(c.walker.pos));
       applyPose(c.group, poseFor(activity, c.id, this.time + c.phase));
       c.group.position.x = c.walker.pos.x;
       c.group.position.z = c.walker.pos.z;
@@ -211,6 +211,10 @@ export class SceneController {
       if (d < bestD) { bestD = d; best = o.walker.pos; }
     }
     return best;
+  }
+
+  private onMeetingSeat(p: Vec2): boolean {
+    return this.map.meetingSeats.some((s) => Math.abs(s.x - p.x) < 0.1 && Math.abs(s.z - p.z) < 0.1);
   }
 
   private inLounge(p: Vec2): boolean {

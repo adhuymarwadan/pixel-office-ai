@@ -96,6 +96,21 @@ describe('alur pesanan', () => {
     expect(fin.minute).toBeLessThan(1020);
   });
 
+  it.each(IDS)('%s yang diterima di akhir 15:59 tetap selesai sebelum 17:00 untuk banyak seed', (id) => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const engine = new SimEngine({ rng: mulberry32(seed) });
+      engine.jumpTo(959);
+      while (engine.clock.minute < 959.95) engine.advance(1 / 60);
+      expect(engine.canAcceptOrder()).toEqual({ ok: true });
+      let fin: { minute: number; e: SimEvent } | undefined;
+      const look = (out: SimEvent[]) => { for (const e of out) if (e.type === 'order_finished') fin = { minute: engine.clock.minute, e }; };
+      look(engine.acceptOrder(id));
+      for (let i = 0; i < 20000 && !fin; i++) look(engine.advance(1 / 60));
+      expect({ seed, e: fin!.e }).toEqual({ seed, e: { type: 'order_finished', order: id, cancelled: false } });
+      expect(fin!.minute).toBeLessThan(1018);   // sisa waktu minimal 2 menit
+    }
+  });
+
   it.each([
     [710, 720, 780, 'istirahat'],
     [890, 900, 930, 'rapat'],

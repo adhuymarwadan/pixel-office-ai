@@ -43,3 +43,18 @@ describe('poseFor', () => {
     }
   });
 });
+
+describe('shownActivity', () => {
+  it('berjalan selama masih ada jalur; setelah jalur habis aktivitas walking tampil diam berdiri', async () => {
+    const { shownActivity } = await import('./pose');
+    expect(shownActivity('working', true, false)).toBe('walking');
+    expect(shownActivity('walking', false, false)).toBe('waiting');
+  });
+
+  it('rapat duduk hanya di kursi rapat; di luar kursi tampil berdiri berdiskusi', async () => {
+    const { shownActivity } = await import('./pose');
+    expect(shownActivity('meeting', false, true)).toBe('meeting');
+    expect(shownActivity('meeting', false, false)).toBe('discussing');
+    expect(shownActivity('working', false, false)).toBe('working');
+  });
+});
