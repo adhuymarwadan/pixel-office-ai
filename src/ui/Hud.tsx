@@ -12,10 +12,11 @@ interface Props {
   pixelated: boolean;
   onPixelatedChange: (on: boolean) => void;
   onPausedChange?: (paused: boolean) => void;
+  notice?: string;              // mis. keadaan koneksi ke server (mode AI)
 }
 
 /** Bilah atas: jam, fase, kontrol waktu, dan pilihan tampilan pixel. */
-export function Hud({ source, minute, paused, pixelated, onPixelatedChange, onPausedChange }: Props) {
+export function Hud({ source, minute, paused, pixelated, onPixelatedChange, onPausedChange, notice }: Props) {
   const togglePause = () => {
     source.setPaused(!paused);
     onPausedChange?.(!paused);
@@ -27,6 +28,7 @@ export function Hud({ source, minute, paused, pixelated, onPixelatedChange, onPa
         <span className="clk">{formatTime(minute)}</span>
         <span>{PHASE_LABEL[phaseAt(minute)]}</span>
         {paused && <span className="tag">DIJEDA</span>}
+        {notice && <span className="tag">{notice}</span>}
       </div>
       <div>
         <button type="button" onClick={togglePause}>{paused ? 'Lanjut' : 'Jeda'}</button>

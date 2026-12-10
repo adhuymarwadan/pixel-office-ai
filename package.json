@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:ai": "vite --mode ai",
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",

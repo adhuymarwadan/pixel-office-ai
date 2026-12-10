@@ -54,4 +54,9 @@ describe('Hud', () => {
     await userEvent.click(screen.getByRole('checkbox', { name: 'Tampilan pixel' }));
     expect(onPixelatedChange).toHaveBeenCalledWith(false);
   });
+
+  it('menampilkan pemberitahuan koneksi bila ada', () => {
+    render(<Hud source={fakeSource()} minute={600} paused={false} pixelated onPixelatedChange={() => {}} notice="Terputus dari server, menyambung lagi…" />);
+    expect(screen.getByText('Terputus dari server, menyambung lagi…')).toBeTruthy();
+  });
 });

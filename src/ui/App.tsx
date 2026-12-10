@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { WebSocketSource, type SourceStatus } from '../net/WebSocketSource';
 import { LocalSimSource } from '../sim/LocalSimSource';
 import { ROSTER } from '../sim/roster';
-import type { AcceptCheck, OrderId } from '../sim/types';
+import type { AcceptCheck, EventSource, OrderId } from '../sim/types';
 import { SceneController } from '../scene/SceneController';
 import { AgentPanel } from './AgentPanel';
 import { Hud } from './Hud';
@@ -9,7 +10,10 @@ import { Labels } from './Labels';
 import { OrderControls } from './OrderControls';
 import { initialState, reduce, type UiState } from './store';
 
-interface World { source: LocalSimSource; scene: SceneController }
+interface World { source: EventSource; scene: SceneController }
+
+const AI_MODE = import.meta.env.MODE === 'ai';
+const wsUrl = () => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
 
 /** Kantor 3D dengan HUD, panel info, dan kontrol pesanan. */
 export function App() {
@@ -20,6 +24,7 @@ export function App() {
   const [check, setCheck] = useState<AcceptCheck>({ ok: true });
   const [paused, setPaused] = useState(false);
   const [pixelated, setPixelated] = useState(true);
+  const [net, setNet] = useState<{ status: SourceStatus; everConnected: boolean } | null>(null);
 
   useEffect(() => {
     let scene: SceneController;
@@ -29,7 +34,20 @@ export function App() {
       setFailed(true);
       return;
     }
-    const source = new LocalSimSource();
+    const source: EventSource = AI_MODE ? new WebSocketSource(wsUrl()) : new LocalSimSource();
+    let offStatus = () => {};
+    if (source instanceof WebSocketSource) {
+      let connected = false, ever = false;
+      offStatus = source.onStatus((st) => {
+        // tersambung (lagi): kosongkan UI, snapshot dari server menyusul
+        if (st.connected && !connected) setUi((u) => ({ ...initialState, selected: u.selected }));
+        connected = st.connected;
+        ever ||= st.connected;
+        setNet({ status: st, everConnected: ever });
+        setPaused(st.paused);
+        setCheck(st.canAccept);
+      });
+    }
     const off = source.subscribe((e) => {
       scene.handleEvent(e);
       setUi((s) => reduce(s, e));
@@ -48,6 +66,7 @@ export function App() {
     return () => {
       cancelAnimationFrame(raf);
       off();
+      offStatus();
       source.stop();
       scene.dispose();
       setWorld(null);
@@ -62,6 +81,9 @@ export function App() {
     setCheck(world.source.canAcceptOrder());
   };
   const def = ui.selected ? ROSTER.find((d) => d.id === ui.selected) : undefined;
+  const notice = net && !net.status.connected
+    ? (net.everConnected ? 'Terputus dari server, menyambung lagi…' : 'Menyambung ke server…')
+    : undefined;
 
   return (
     <>
@@ -71,7 +93,7 @@ export function App() {
         <>
           <Labels scene={world.scene} />
           <Hud source={world.source} minute={ui.minute} paused={paused} pixelated={pixelated}
-            onPixelatedChange={setPixelated} onPausedChange={setPaused} />
+            onPixelatedChange={setPixelated} onPausedChange={setPaused} notice={notice} />
           <OrderControls check={check} order={ui.order} onAccept={accept} />
           {def && <AgentPanel def={def} state={ui.agents[def.id]} />}
           <div className="foot">Seret untuk memutar kamera, roda mouse untuk zoom, klik karakter untuk melihat info.</div>
