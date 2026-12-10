@@ -30,6 +30,16 @@
       .orders .reason { color: var(--mute); font-size: 12px; }
       .orders .choices { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
       .orders .order-title { font-weight: 700; }
+      .orders.ai { width: 330px; }
+      .chat { display: flex; flex-direction: column; gap: 6px; }
+      .chat .msgs { max-height: 230px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 2px; }
+      .chat .msg { background: #f4f1ea; border-radius: 6px; padding: 5px 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+      .chat .msg.mine { background: #e7e5f4; align-self: flex-end; max-width: 90%; }
+      .chat .who { display: block; font-weight: 700; font-size: 12px; }
+      .chat textarea { width: 100%; box-sizing: border-box; resize: none; font: inherit; padding: 6px; border: 1px solid var(--line); border-radius: 6px; }
+      .chat .send { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+      .chat .send .reason { color: var(--mute); font-size: 12px; margin-right: auto; }
+      .chat .send .primary { width: auto; padding: 4px 14px; }
       .steps { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
       .steps li { color: var(--mute); }
       .steps li.done { color: #2f7a4f; }

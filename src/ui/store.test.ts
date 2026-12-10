@@ -56,4 +56,14 @@ describe('reduce', () => {
     reduce(initialState, { type: 'clock_tick', minute: 600, phase: 'work' });
     expect(initialState.minute).toBe(480);
   });
+
+  it('chat_message ditambahkan tanpa ganda dan dibatasi 50', () => {
+    const m = (i: number) => ({ type: 'chat_message' as const, id: `c${i}`, from: 'user' as const, text: `p${i}`, attachments: [] });
+    let s = reduce(initialState, m(1));
+    s = reduce(s, m(1));
+    expect(s.chat.map((c) => c.id)).toEqual(['c1']);
+    for (let i = 2; i <= 60; i++) s = reduce(s, m(i));
+    expect(s.chat).toHaveLength(50);
+    expect(s.chat[0].id).toBe('c11');
+  });
 });

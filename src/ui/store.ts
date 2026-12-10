@@ -2,12 +2,16 @@ import { ROSTER } from '../sim/roster';
 import type { Activity, AgentId, Phase, RoomId, SimEvent } from '../sim/types';
 
 export interface ActiveOrder { id: string; title: string; steps: { label: string; done: boolean }[]; current: number; paused: 'istirahat' | 'rapat' | null }
+export type ChatMsg = Extract<SimEvent, { type: 'chat_message' }>;
 export interface AgentView { activity: Activity; text: string; room: RoomId | null; lastSaid?: string }
 export interface UiState {
   minute: number; phase: Phase;
   agents: Record<AgentId, AgentView>;
   order: ActiveOrder | null; selected: AgentId | null;
+  chat: ChatMsg[];
 }
+
+const CHAT_LIMIT = 50;
 
 export const initialState: UiState = {
   minute: 480,
@@ -15,6 +19,7 @@ export const initialState: UiState = {
   agents: Object.fromEntries(ROSTER.map((d) => [d.id, { activity: 'absent', text: '', room: null }])) as Record<AgentId, AgentView>,
   order: null,
   selected: null,
+  chat: [],
 };
 
 /** Terapkan satu event simulasi ke keadaan UI. Tidak mengubah s. */
@@ -36,6 +41,9 @@ export function reduce(s: UiState, e: SimEvent): UiState {
       };
     case 'order_finished':
       return { ...s, order: null };
+    case 'chat_message':
+      if (s.chat.some((m) => m.id === e.id)) return s;
+      return { ...s, chat: [...s.chat, e].slice(-CHAT_LIMIT) };
     default:
       return s;
   }

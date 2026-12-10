@@ -91,4 +91,22 @@ describe('AiQueue', () => {
     await expect(q.run({ ...job('x'), signal: ac.signal })).rejects.toThrow();
     expect(deps.complete).not.toHaveBeenCalled();
   });
+
+  it('tidak menunggu bila penyedia minta jeda lebih dari 30 detik', async () => {
+    const { q, deps, sleeps } = setup();
+    deps.complete.mockRejectedValue(new AiError('penuh', 429, true, 350000));
+    await expect(q.run(job('x'))).rejects.toMatchObject({ status: 429 });
+    expect(deps.complete).toHaveBeenCalledTimes(1);
+    expect(sleeps).toEqual([]);
+  });
+
+  it('jeda panjang langsung pindah ke model cadangan', async () => {
+    const { q, deps } = setup({ models: { ceo: 'm', specialist: 'm', chat: 'm', fallback: 'cadangan' } });
+    deps.complete.mockImplementation(async (_c, req) => {
+      if (req.model === 'cadangan') return ok('dari cadangan');
+      throw new AiError('penuh', 429, true, 350000);
+    });
+    expect(await q.run(job('x'))).toEqual({ text: 'dari cadangan' });
+    expect(deps.complete).toHaveBeenCalledTimes(2);
+  });
 });

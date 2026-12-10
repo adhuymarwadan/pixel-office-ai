@@ -5,8 +5,10 @@ import { ROSTER } from '../sim/roster';
 import type { AcceptCheck, EventSource, OrderId } from '../sim/types';
 import { SceneController } from '../scene/SceneController';
 import { AgentPanel } from './AgentPanel';
+import { ChatPanel } from './ChatPanel';
 import { Hud } from './Hud';
 import { Labels } from './Labels';
+import { OrderCard } from './OrderCard';
 import { OrderControls } from './OrderControls';
 import { initialState, reduce, type UiState } from './store';
 
@@ -94,7 +96,14 @@ export function App() {
           <Labels scene={world.scene} />
           <Hud source={world.source} minute={ui.minute} paused={paused} pixelated={pixelated}
             onPixelatedChange={setPixelated} onPausedChange={setPaused} notice={notice} />
-          <OrderControls check={check} order={ui.order} onAccept={accept} />
+          {world.source instanceof WebSocketSource ? (
+            <div className="orders ai">
+              {ui.order && <OrderCard order={ui.order} />}
+              <ChatPanel messages={ui.chat} check={check} onSend={(t) => (world.source as WebSocketSource).sendChat(t)} />
+            </div>
+          ) : (
+            <OrderControls check={check} order={ui.order} onAccept={accept} />
+          )}
           {def && <AgentPanel def={def} state={ui.agents[def.id]} />}
           <div className="foot">Seret untuk memutar kamera, roda mouse untuk zoom, klik karakter untuk melihat info.</div>
         </>

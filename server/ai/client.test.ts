@@ -49,4 +49,12 @@ describe('complete', () => {
     expect(err).toMatchObject({ status: 400, retryable: false });
     expect(String(err.message)).not.toContain('kunci-uji');
   });
+
+  it('429 tanpa header membaca retry_after_seconds dari body dan memberi pesan yang jelas', async () => {
+    const body = JSON.stringify({ error: { code: 'free_rate_limited', message: 'Free model capacity is limited right now.', metadata: { retry_after_seconds: 350 } } });
+    const fetchFn = async () => new Response(body, { status: 429 });
+    const err = await complete(cfg, { model: 'm', messages: [], maxTokens: 5 }, fetchFn as unknown as typeof fetch).catch((e) => e);
+    expect(err).toMatchObject({ status: 429, retryable: true, retryAfterMs: 350000 });
+    expect(err.message).toBe('Model AI sedang penuh atau batas permintaan tercapai. Coba lagi sekitar 6 menit.');
+  });
 });

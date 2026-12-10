@@ -19,6 +19,26 @@ export interface CompleteRequest {
 
 export interface CompleteResult { text: string; usage: { in: number; out: number }; costUsd: number | null }
 
+/** Ubah jawaban gagal penyedia menjadi AiError dengan pesan yang bisa ditampilkan ke pemilik. */
+async function httpError(res: Response): Promise<AiError> {
+  const body = await res.text().catch(() => '');
+  let bodyRetry: number | null = null;
+  let detail = body.slice(0, 200);
+  try {
+    const j = JSON.parse(body) as { error?: { message?: string; metadata?: { retry_after_seconds?: number } } };
+    if (typeof j.error?.metadata?.retry_after_seconds === 'number') bodyRetry = j.error.metadata.retry_after_seconds;
+    if (typeof j.error?.message === 'string') detail = j.error.message.slice(0, 200);
+  } catch { /* body bukan JSON */ }
+  const header = Number(res.headers.get('retry-after'));
+  const seconds = Number.isFinite(header) && header > 0 ? header : bodyRetry;
+  const retryAfterMs = seconds !== null && seconds > 0 ? seconds * 1000 : null;
+  if (res.status === 429) {
+    const when = seconds ? ` Coba lagi sekitar ${seconds < 60 ? `${Math.ceil(seconds)} detik` : `${Math.ceil(seconds / 60)} menit`}.` : ' Coba lagi sebentar lagi.';
+    return new AiError(`Model AI sedang penuh atau batas permintaan tercapai.${when}`, 429, true, retryAfterMs);
+  }
+  return new AiError(`Penyedia model menjawab ${res.status}: ${detail}`, res.status, res.status >= 500, retryAfterMs);
+}
+
 /** Satu panggilan chat completions (format OpenAI) dengan streaming SSE. */
 export async function complete(cfg: AiConfig, req: CompleteRequest, fetchFn: typeof fetch = fetch): Promise<CompleteResult> {
   const res = await fetchFn(`${cfg.baseUrl}/chat/completions`, {
@@ -30,12 +50,7 @@ export async function complete(cfg: AiConfig, req: CompleteRequest, fetchFn: typ
     }),
     signal: req.signal,
   });
-  if (!res.ok) {
-    const detail = (await res.text().catch(() => '')).slice(0, 200);
-    const ra = Number(res.headers.get('retry-after'));
-    const retryable = res.status === 429 || res.status >= 500;
-    throw new AiError(`Penyedia model menjawab ${res.status}: ${detail}`, res.status, retryable, Number.isFinite(ra) && ra > 0 ? ra * 1000 : null);
-  }
+  if (!res.ok) throw await httpError(res);
   if (!res.body) throw new AiError('Jawaban penyedia kosong', res.status, true);
 
   let text = '';

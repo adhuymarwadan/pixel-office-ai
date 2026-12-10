@@ -21,6 +21,7 @@ interface Deps {
 interface Pending { job: AiJob; resolve: (r: { text: string }) => void; reject: (e: unknown) => void }
 
 const WINDOW_MS = 60_000;
+const MAX_RETRY_WAIT_MS = 30_000;   // penyedia minta jeda lebih lama: jangan biarkan pemilik menunggu diam
 const defaultDeps: Deps = {
   complete: (cfg, req) => complete(cfg, req),
   now: Date.now,
@@ -77,10 +78,11 @@ export class AiQueue {
         return await this.attempt(job, job.model);
       } catch (e) {
         last = e;
+        this.deps.log(`[AI] gagal ${job.model} ${job.priority}: ${e instanceof Error ? e.message : String(e)}`);
         if (!this.retryable(e) || job.signal?.aborted) throw e;
-        if (attempt < this.cfg.maxRetries) {
-          await this.deps.sleep(e instanceof AiError && e.retryAfterMs !== null ? e.retryAfterMs : 2000 * (attempt + 1));
-        }
+        const wait = e instanceof AiError && e.retryAfterMs !== null ? e.retryAfterMs : 2000 * (attempt + 1);
+        if (wait > MAX_RETRY_WAIT_MS) break;
+        if (attempt < this.cfg.maxRetries) await this.deps.sleep(wait);
       }
     }
     if (this.cfg.models.fallback) return this.attempt(job, this.cfg.models.fallback);
