@@ -1,0 +1,45 @@
+import { describe, expect, it } from 'vitest';
+import type { Activity, AgentId } from '../sim/types';
+import { poseFor } from './pose';
+
+const STAFF: AgentId[] = ['ceo', 'maya', 'alex', 'rina', 'bima', 'raka', 'sarah', 'laras', 'michael', 'david'];
+const ACTIVITIES: Activity[] = ['absent', 'walking', 'working', 'thinking', 'discussing', 'chatting', 'meeting', 'waiting', 'celebrating'];
+
+describe('poseFor', () => {
+  it('berjalan: kaki kiri dan kanan berayun berlawanan', () => {
+    const p = poseFor('walking', 'alex', 0.25);
+    expect(p.legL).not.toBe(p.legR);
+  });
+
+  it('berpikir: tangan kanan ke kepala', () => {
+    expect(poseFor('thinking', 'alex', 0.5).armR).toBeGreaterThanOrEqual(2);
+  });
+
+  it('merayakan: kedua lengan terangkat', () => {
+    const p = poseFor('celebrating', 'alex', 0.5);
+    expect(p.armL).toBeGreaterThanOrEqual(2);
+    expect(p.armR).toBeGreaterThanOrEqual(2);
+  });
+
+  it('bekerja: gerakan tiap peran berbeda (minimal 9 dari 10)', () => {
+    const series = STAFF.map((id) => {
+      const s: string[] = [];
+      for (let i = 0; i <= 20; i++) {
+        const p = poseFor('working', id, i * 0.1);
+        s.push([p.armL, p.armR, p.legL, p.legR, p.headTilt, p.bob].map((v) => v.toFixed(3)).join(','));
+      }
+      return s.join('|');
+    });
+    expect(new Set(series).size).toBeGreaterThanOrEqual(9);
+  });
+
+  it('selalu menghasilkan angka yang wajar untuk semua aktivitas', () => {
+    for (const a of ACTIVITIES) for (const id of [...STAFF, 'customer' as const]) for (const t of [0, 0.37, 1.9, 123.4]) {
+      const p = poseFor(a, id, t);
+      for (const v of Object.values(p)) {
+        expect(Number.isFinite(v)).toBe(true);
+        expect(Math.abs(v)).toBeLessThan(Math.PI);
+      }
+    }
+  });
+});
