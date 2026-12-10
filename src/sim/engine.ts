@@ -2,29 +2,43 @@ import { CHAT_LINES, WORK_TEXT } from './chat';
 import { SimClock } from './clock';
 import { DAY_START, WALK_CELLS_PER_SECOND } from './constants';
 import { OFFICE, roomAt } from './map';
+import { ORDERS } from './orders';
 import { findPath } from './path';
 import { ROSTER } from './roster';
 import { phaseAt } from './schedule';
-import type { Activity, AgentId, Phase, RoomId, SimEvent, Vec2 } from './types';
+import type { AcceptCheck, Activity, AgentId, OrderId, Phase, RoomId, SimEvent, Vec2 } from './types';
 
 export const MAX_DT = 0.25;            // detik; advance() memotong dt sebesar ini
 export const SPEECH_GAP_SECONDS = 3;   // jarak minimal antar agent_said
 
 type StaffId = Exclude<AgentId, 'customer'>;
-type Mode = 'absent' | 'desk' | 'greet' | 'tour' | 'lounge' | 'meeting' | 'exit' | 'discuss-host' | 'discuss-guest';
+type Mode =
+  | 'absent' | 'desk' | 'greet' | 'tour' | 'lounge' | 'meeting' | 'exit'
+  | 'discuss-host' | 'discuss-guest'
+  | 'order' | 'wait';                  // ikut langkah pesanan / customer menunggu di sofa
 
 const ARRIVAL_GAP = 3;          // menit antar kedatangan agent
 const GREET_END = 510;          // Maya menyambut di lobby sampai 08:30
 const TOUR_START = 710;         // Maya berkeliling mengumumkan istirahat mulai 11:50
 const DISCUSS_SECONDS = 8;      // lama diskusi setelah tamu tiba
+const ORDER_OPEN = 480;         // pesanan boleh diterima 08:00 ...
+const ORDER_CLOSE = 960;        // ... sampai sebelum 16:00
+
+// Lama tiap jenis langkah pesanan (detik nyata) setelah semua yang terlibat tiba di tempat.
+// Disetel agar pesanan terpanjang yang diterima 15:59 selesai sebelum 17:00.
+const ORDER_HOLD = { intake: 2, briefing: 3, work: 4, review: 2, handover: 2 } as const;
+const CELEBRATE_SECONDS = 2;
 
 const cell = (x: number, z: number): Vec2 => ({ x: x + 0.5, z: z + 0.5 });
 const copy = (p: Vec2): Vec2 => ({ x: p.x, z: p.z });
+const isStaff = (id: AgentId): id is StaffId => id !== 'customer';
 
-const STAFF: StaffId[] = ROSTER.filter((a) => a.id !== 'customer').map((a) => a.id as StaffId);
 const DEF = Object.fromEntries(ROSTER.map((a) => [a.id, a])) as Record<AgentId, (typeof ROSTER)[number]>;
 const GREET_SPOT = cell(21, 23);
 const TOUR_POINTS = [cell(7, 4), cell(20, 5), cell(31, 5)];  // Teknologi, Desain, Riset
+const CEO_ORDER_SPOT = cell(6, 20);                         // di balik meja PESANAN
+const CEO_HANDOVER_SPOT = cell(18, 22);                     // di samping titik serah terima
+const CUSTOMER_MEETING_SPOT = cell(17, 16);
 
 // Kursi rapat dipilih dekat pintu yang dilalui tiap tim; CEO dan Maya berdiri di ujung meja.
 const S = OFFICE.meetingSeats;
@@ -37,18 +51,31 @@ const MEETING_SPOT: Record<StaffId, Vec2> = {
 const ANNOUNCE_LINE = 'Sebentar lagi istirahat! Ayo siap-siap ke ruang istirahat.';
 const GREET_LINE = 'Selamat pagi, semuanya! Semangat kerja hari ini, ya!';
 
+type StepKind = keyof typeof ORDER_HOLD;
+interface Target { spot: Vec2; activity: Activity; text: string; walkText: string }
+
 interface AgentRt {
-  id: StaffId;
+  id: AgentId;
   index: number;
   present: boolean;
   pos: Vec2;
   path: Vec2[];
   mode: Mode;
   activity: Activity;
-  timer: number;      // detik sampai berganti kerja/berpikir
+  timer: number;      // detik sampai berganti kerja/berpikir/merayakan
 }
 
 interface Discussion { host: AgentRt; guest: AgentRt; spot: Vec2; endAt: number | null; lines: number }
+
+interface OrderRt {
+  id: OrderId;
+  step: number;
+  stage: 'steps' | 'leaving';
+  paused: 'istirahat' | 'rapat' | null;
+  holdLeft: number;
+  spoke: boolean;
+  leaveLeft: number;
+}
 
 export class SimEngine {
   readonly clock = new SimClock();
@@ -60,15 +87,16 @@ export class SimEngine {
   private nextGroupTalk = 0;
   private nextDiscussAt = 0;
   private discussion: Discussion | null = null;
-  private pending: { agent: StaffId; line: string } | null = null;
+  private speech: { agent: AgentId; line: string }[] = [];
   private toured = false;
-  private lastLine: Partial<Record<StaffId, string>> = {};
-  private lastSpeaker: StaffId | null = null;
+  private order: OrderRt | null = null;
+  private lastLine: Partial<Record<AgentId, string>> = {};
+  private lastSpeaker: AgentId | null = null;
 
   constructor(opts?: { rng?: () => number }) {
     this.rng = opts?.rng ?? Math.random;
-    this.agents = STAFF.map((id, index) => ({
-      id, index, present: false, pos: copy(OFFICE.entrance), path: [], mode: 'absent', activity: 'absent', timer: 0,
+    this.agents = ROSTER.map((def, index) => ({
+      id: def.id, index, present: false, pos: copy(OFFICE.entrance), path: [], mode: 'absent', activity: 'absent', timer: 0,
     }));
   }
 
@@ -77,8 +105,8 @@ export class SimEngine {
   }
 
   positionOf(id: AgentId): Vec2 | null {
-    const a = this.agents.find((x) => x.id === id);
-    return a && a.present ? copy(a.pos) : null;
+    const a = this.rt(id);
+    return a.present ? copy(a.pos) : null;
   }
 
   advance(dtSeconds: number): SimEvent[] {
@@ -92,6 +120,7 @@ export class SimEngine {
     if (dayWrapped) this.newDay();
     const now = Math.floor(this.clock.minute);
     if (now !== prev || dayWrapped) this.tick();
+    this.updateOrder(dt);
     this.updateModes();
     this.move(dt);
     this.updateDesk(dt);
@@ -103,6 +132,7 @@ export class SimEngine {
   /** Lompat ke menit tertentu: semua agent langsung ditaruh sesuai fase (snap). */
   jumpTo(minute: number): SimEvent[] {
     this.out = [];
+    this.cancelOrder();
     this.clock.jumpTo(minute);
     this.resetTransient();
     const m = this.clock.minute;
@@ -110,7 +140,7 @@ export class SimEngine {
     this.toured = m >= 720;
     for (const a of this.agents) {
       a.path = [];
-      if (phase === 'departure') { this.hide(a); continue; }
+      if (!isStaff(a.id) || phase === 'departure') { this.hide(a); continue; }
       a.present = true;
       if (phase === 'break') this.place(a, 'lounge', OFFICE.loungeSpots[a.index], 'chatting', 'Mengobrol di ruang istirahat');
       else if (phase === 'meeting') this.place(a, 'meeting', MEETING_SPOT[a.id], 'meeting', 'Rapat harian');
@@ -123,6 +153,7 @@ export class SimEngine {
   /** Mulai ulang hari: kantor kosong, jam 08:00, agent datang lagi satu per satu. */
   restart(): SimEvent[] {
     this.out = [];
+    this.cancelOrder();
     this.clock.restart();
     this.resetTransient();
     this.toured = false;
@@ -131,16 +162,41 @@ export class SimEngine {
     return this.out;
   }
 
+  canAcceptOrder(): AcceptCheck {
+    if (this.order) return { ok: false, reason: 'Pesanan lain sedang berjalan' };
+    const m = this.clock.minute;
+    if (m < ORDER_OPEN || m >= ORDER_CLOSE) return { ok: false, reason: 'Di luar jam 08:00 sampai 16:00' };
+    const phase = phaseAt(m);
+    if (phase === 'break') return { ok: false, reason: 'Sedang istirahat' };
+    if (phase === 'meeting') return { ok: false, reason: 'Sedang rapat harian' };
+    return { ok: true };
+  }
+
+  acceptOrder(id: OrderId): SimEvent[] {
+    if (!this.canAcceptOrder().ok) return [];
+    this.out = [];
+    this.order = { id, step: 0, stage: 'steps', paused: null, holdLeft: this.holdFor(0, id), spoke: false, leaveLeft: 0 };
+    this.out.push({ type: 'order_started', order: id, title: ORDERS[id].title, steps: ORDERS[id].steps.map((s) => s.label) });
+    this.out.push({ type: 'order_step_changed', order: id, stepIndex: 0, paused: null });
+    this.updateModes();
+    return this.out;
+  }
+
   // ---------- jalannya hari ----------
+
+  private rt(id: AgentId): AgentRt {
+    return this.agents.find((a) => a.id === id)!;
+  }
 
   private resetTransient(): void {
     this.discussion = null;
-    this.pending = null;
+    this.speech = [];
     this.nextDiscussAt = this.time;
     this.nextGroupTalk = this.time;
   }
 
   private newDay(): void {
+    this.cancelOrder();
     this.resetTransient();
     this.toured = false;
     for (const a of this.agents) if (a.present) this.hide(a);
@@ -152,10 +208,12 @@ export class SimEngine {
   }
 
   private desiredMode(a: AgentRt, m: number, phase: Phase): Mode {
+    if (!isStaff(a.id)) return this.customerMode(a);
     if (phase === 'departure') return a.present ? 'exit' : 'absent';
-    if (!a.present && m < DAY_START + ARRIVAL_GAP * a.index) return 'absent';
-    if (phase === 'break') return 'lounge';
-    if (phase === 'meeting') return 'meeting';
+    if (phase === 'break') return a.present || m >= this.arrivalOf(a) ? 'lounge' : 'absent';
+    if (phase === 'meeting') return a.present || m >= this.arrivalOf(a) ? 'meeting' : 'absent';
+    if (this.claims(a.id)) return 'order';
+    if (!a.present && m < this.arrivalOf(a)) return 'absent';
     if (a.id === 'maya') {
       if (a.mode === 'tour') return 'tour';
       if (m >= TOUR_START && !this.toured) return 'tour';
@@ -163,6 +221,10 @@ export class SimEngine {
     }
     if (a.mode === 'discuss-host' || a.mode === 'discuss-guest') return a.mode;
     return 'desk';
+  }
+
+  private arrivalOf(a: AgentRt): number {
+    return DAY_START + ARRIVAL_GAP * a.index;
   }
 
   private updateModes(): void {
@@ -185,18 +247,24 @@ export class SimEngine {
       a.path = [];
       this.emit(a, 'walking', 'Datang ke kantor', [OFFICE.entrance], true, 'lobby');
     }
+    const id = a.id as StaffId;
     switch (mode) {
-      case 'desk': return this.walkTo(a, [OFFICE.desk[a.id]], 'Menuju meja');
+      case 'desk': return this.walkTo(a, [OFFICE.desk[id]], 'Menuju meja');
       case 'greet': return this.walkTo(a, [GREET_SPOT], 'Menuju lobby');
       case 'tour':
         this.toured = true;
-        this.pending = { agent: 'maya', line: ANNOUNCE_LINE };
+        this.speech.unshift({ agent: 'maya', line: ANNOUNCE_LINE });
         return this.walkTo(a, TOUR_POINTS, 'Mengumumkan jam istirahat');
       case 'lounge': return this.walkTo(a, [OFFICE.loungeSpots[a.index]], 'Menuju Ruang Istirahat');
-      case 'meeting': return this.walkTo(a, [MEETING_SPOT[a.id]], 'Menuju Ruang Rapat');
+      case 'meeting': return this.walkTo(a, [MEETING_SPOT[id]], 'Menuju Ruang Rapat');
       case 'exit': return this.walkTo(a, [OFFICE.entrance], 'Pulang');
       case 'discuss-guest': return this.walkTo(a, [this.discussion!.spot], `Menghampiri ${DEF[this.discussion!.host.id].name}`);
       case 'discuss-host': return; // tetap di meja sampai tamu datang
+      case 'wait': return this.walkTo(a, [OFFICE.lobbySofa], 'Menuju sofa lobby');
+      case 'order': {
+        const t = this.orderTarget(a.id);
+        return this.walkTo(a, [t.spot], t.walkText);
+      }
     }
   }
 
@@ -227,17 +295,26 @@ export class SimEngine {
       case 'desk': this.work(a); break;
       case 'greet':
         this.setActivity(a, 'chatting', 'Menyambut tim di lobby');
-        this.pending = { agent: a.id, line: GREET_LINE };
+        this.speech.push({ agent: a.id, line: GREET_LINE });
         break;
       case 'tour': this.setMode(a, 'desk'); break;
       case 'lounge': this.setActivity(a, 'chatting', 'Mengobrol di ruang istirahat'); break;
       case 'meeting': this.setActivity(a, 'meeting', 'Rapat harian'); break;
-      case 'exit': this.hide(a); break;
+      case 'exit':
+        this.hide(a);
+        if (a.id === 'customer' && this.order) this.finishOrder(false);
+        break;
       case 'discuss-guest': {
         const d = this.discussion!;
         this.setActivity(d.guest, 'discussing', `Berdiskusi dengan ${DEF[d.host.id].name}`);
         this.setActivity(d.host, 'discussing', `Berdiskusi dengan ${DEF[d.guest.id].name}`);
         d.endAt = this.time + DISCUSS_SECONDS;
+        break;
+      }
+      case 'wait': this.setActivity(a, 'waiting', 'Menunggu di sofa lobby'); break;
+      case 'order': {
+        const t = this.orderTarget(a.id);
+        this.setActivity(a, t.activity, t.text);
         break;
       }
     }
@@ -267,14 +344,14 @@ export class SimEngine {
   // ---------- kerja, berpikir, diskusi ----------
 
   private work(a: AgentRt): void {
-    this.setActivity(a, 'working', WORK_TEXT[a.id]);
+    this.setActivity(a, 'working', WORK_TEXT[a.id as StaffId]);
     a.timer = 6 + this.rng() * 10;
   }
 
   private updateDesk(dt: number): void {
     for (const a of this.agents) {
       if (a.mode !== 'desk' || !a.present || a.path.length > 0) continue;
-      if (a.activity !== 'working' && a.activity !== 'thinking') continue;
+      if (a.activity !== 'working' && a.activity !== 'thinking' && a.activity !== 'celebrating') continue;
       a.timer -= dt;
       if (a.timer > 0) continue;
       if (a.activity === 'working') {
@@ -296,7 +373,7 @@ export class SimEngine {
     const idle = this.agents.filter((a) => a.mode === 'desk' && a.present && a.path.length === 0 && (a.activity === 'working' || a.activity === 'thinking'));
     const host = idle[Math.floor(this.rng() * idle.length)];
     const mates = host ? idle.filter((a) => a !== host && DEF[a.id].room === DEF[host.id].room) : [];
-    const spot = host && this.spotBeside(OFFICE.desk[host.id]);
+    const spot = host && this.spotBeside(OFFICE.desk[host.id as StaffId]);
     if (!host || mates.length === 0 || !spot) {
       this.nextDiscussAt = this.time + 2;
       return;
@@ -330,15 +407,144 @@ export class SimEngine {
     if (d.guest.mode === 'discuss-guest') this.setMode(d.guest, 'desk');
   }
 
+  // ---------- pesanan ----------
+
+  private stepKind(step: number, id: OrderId): StepKind {
+    const n = ORDERS[id].steps.length;
+    if (step === 0) return 'intake';
+    if (step === 1) return 'briefing';
+    if (step === n - 1) return 'handover';
+    if (step === n - 2) return 'review';
+    return 'work';
+  }
+
+  private holdFor(step: number, id: OrderId): number {
+    return ORDER_HOLD[this.stepKind(step, id)];
+  }
+
+  /** Apakah agent sedang dipakai langkah pesanan yang berjalan (tidak ditunda). */
+  private claims(id: AgentId): boolean {
+    const o = this.order;
+    return !!o && o.stage === 'steps' && !o.paused && ORDERS[o.id].steps[o.step].agents.includes(id);
+  }
+
+  private orderTarget(id: AgentId): Target {
+    const o = this.order!;
+    const kind = this.stepKind(o.step, o.id);
+    const title = ORDERS[o.id].title;
+    if (id === 'customer') {
+      if (kind === 'intake') return { spot: OFFICE.pesananDesk, activity: 'chatting', text: `Memesan ${title}`, walkText: 'Menuju meja PESANAN' };
+      if (kind === 'briefing') return { spot: CUSTOMER_MEETING_SPOT, activity: 'meeting', text: 'Menjelaskan kebutuhan', walkText: 'Menuju Ruang Rapat' };
+      return { spot: OFFICE.handoverSpot, activity: 'chatting', text: 'Menerima hasil', walkText: 'Menuju titik serah terima' };
+    }
+    const sid = id as StaffId;
+    switch (kind) {
+      case 'intake': return { spot: CEO_ORDER_SPOT, activity: 'chatting', text: 'Menerima pesanan', walkText: 'Menyambut customer' };
+      case 'briefing': return {
+        spot: MEETING_SPOT[sid], activity: 'meeting',
+        text: sid === 'maya' ? 'Menugaskan agent' : `Membahas ${title}`, walkText: 'Menuju Ruang Rapat',
+      };
+      case 'work': return { spot: OFFICE.desk[sid], activity: 'working', text: `${WORK_TEXT[sid]} (${title})`, walkText: 'Menuju meja' };
+      case 'review': return { spot: MEETING_SPOT[sid], activity: 'meeting', text: 'Memeriksa hasil bersama', walkText: 'Menuju Ruang Rapat' };
+      case 'handover': return { spot: CEO_HANDOVER_SPOT, activity: 'chatting', text: 'Menyerahkan hasil', walkText: 'Menuju lobby' };
+    }
+  }
+
+  private customerMode(c: AgentRt): Mode {
+    const o = this.order;
+    if (!o) return 'absent';
+    if (o.stage === 'leaving') return o.leaveLeft > 0 ? c.mode : 'exit';
+    if (this.claims('customer')) return 'order';
+    return 'wait';
+  }
+
+  private updateOrder(dt: number): void {
+    const o = this.order;
+    if (!o) return;
+    const phase = phaseAt(this.clock.minute);
+    if (phase === 'departure') { this.cancelOrder(); return; }
+    if (o.stage === 'leaving') { o.leaveLeft -= dt; return; }
+
+    const paused = phase === 'break' ? 'istirahat' : phase === 'meeting' ? 'rapat' : null;
+    if (paused !== o.paused) {
+      o.paused = paused;
+      o.holdLeft = this.holdFor(o.step, o.id);
+      o.spoke = false;
+      this.out.push({ type: 'order_step_changed', order: o.id, stepIndex: o.step, paused });
+    }
+    if (o.paused) return;
+
+    const ready = ORDERS[o.id].steps[o.step].agents.every((id) => {
+      const a = this.rt(id);
+      return a.present && a.mode === 'order' && a.path.length === 0;
+    });
+    if (!ready) return;
+    if (!o.spoke) { this.queueOrderLines(); o.spoke = true; }
+    o.holdLeft -= dt;
+    if (o.holdLeft <= 0) this.completeStep();
+  }
+
+  private queueOrderLines(): void {
+    const o = this.order!;
+    const title = ORDERS[o.id].title;
+    switch (this.stepKind(o.step, o.id)) {
+      case 'intake':
+        this.speech.push({ agent: 'ceo', line: 'Selamat datang! Ada yang bisa kami bantu?' });
+        this.speech.push({ agent: 'customer', line: `Saya mau pesan ${title.charAt(0).toLowerCase()}${title.slice(1)}.` });
+        break;
+      case 'briefing': this.speech.push({ agent: 'maya', line: 'Tugas sudah saya bagi. Semangat, tim!' }); break;
+      case 'handover':
+        this.speech.push({ agent: 'ceo', line: 'Ini hasilnya. Terima kasih sudah memesan!' });
+        this.speech.push({ agent: 'customer', line: 'Wah, keren sekali! Terima kasih!' });
+        break;
+    }
+  }
+
+  private completeStep(): void {
+    const o = this.order!;
+    const steps = ORDERS[o.id].steps;
+    if (this.stepKind(o.step, o.id) === 'work') {
+      for (const id of steps[o.step].agents) {
+        const a = this.rt(id);
+        a.mode = 'desk';
+        this.setActivity(a, 'celebrating', 'Tugas selesai!');
+        a.timer = CELEBRATE_SECONDS;
+      }
+    }
+    o.step++;
+    if (o.step < steps.length) {
+      o.holdLeft = this.holdFor(o.step, o.id);
+      o.spoke = false;
+      this.out.push({ type: 'order_step_changed', order: o.id, stepIndex: o.step, paused: null });
+      // yang ikut lagi di langkah baru langsung menuju tempat barunya
+      for (const a of this.agents) if (a.mode === 'order' && this.claims(a.id)) this.setMode(a, 'order');
+      return;
+    }
+    o.stage = 'leaving';
+    o.leaveLeft = CELEBRATE_SECONDS;
+    this.setActivity(this.rt('customer'), 'celebrating', 'Senang dengan hasilnya');
+  }
+
+  private finishOrder(cancelled: boolean): void {
+    const o = this.order!;
+    this.order = null;
+    this.speech = this.speech.filter((s) => s.agent !== 'customer');
+    const c = this.rt('customer');
+    if (c.present) this.hide(c);
+    this.out.push({ type: 'order_finished', order: o.id, cancelled });
+  }
+
+  private cancelOrder(): void {
+    if (this.order) this.finishOrder(true);
+  }
+
   // ---------- bicara ----------
 
   private updateSpeech(): void {
     if (this.time - this.lastSpeech < SPEECH_GAP_SECONDS) return;
-    if (this.pending) {
-      const p = this.pending;
-      this.pending = null;
-      if (this.agents[STAFF.indexOf(p.agent)].present) this.say(p.agent, p.line);
-      return;
+    while (this.speech.length > 0) {
+      const p = this.speech.shift()!;
+      if (this.rt(p.agent).present) { this.say(p.agent, p.line); return; }
     }
     const d = this.discussion;
     if (d && d.endAt !== null && d.lines < 2) {
@@ -348,21 +554,22 @@ export class SimEngine {
     }
     const phase = phaseAt(this.clock.minute);
     if ((phase !== 'break' && phase !== 'meeting') || this.time < this.nextGroupTalk) return;
-    const group = this.agents.filter((a) => a.present && a.path.length === 0 && (a.activity === 'chatting' || a.activity === 'meeting'));
+    const group = this.agents.filter((a) => isStaff(a.id) && a.present && a.path.length === 0 && (a.activity === 'chatting' || a.activity === 'meeting'));
     const pool = group.length > 1 ? group.filter((a) => a.id !== this.lastSpeaker) : group;
     if (pool.length === 0) return;
     this.sayRandom(pool[Math.floor(this.rng() * pool.length)].id);
     this.nextGroupTalk = this.time + SPEECH_GAP_SECONDS + this.rng() * 2;
   }
 
-  private sayRandom(id: StaffId): void {
+  private sayRandom(id: AgentId): void {
+    if (!isStaff(id)) return;
     const lines = CHAT_LINES[id];
     let i = Math.floor(this.rng() * lines.length);
     if (lines[i] === this.lastLine[id]) i = (i + 1) % lines.length;
     this.say(id, lines[i]);
   }
 
-  private say(id: StaffId, line: string): void {
+  private say(id: AgentId, line: string): void {
     this.out.push({ type: 'agent_said', agent: id, line });
     this.lastSpeech = this.time;
     this.lastLine[id] = line;
