@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pixel Office AI - Prototipe 3D sekali pakai</title>
+<meta name="claude:search" content="Prototipe 3D sekali pakai sebuah kantor virtual bergaya pixel dan voxel dengan empat karakter kotak yang mengetik, berjalan, berpikir, lalu mengobrol saat jam istirahat. Pengguna memutar kamera dengan menyeret dan memperbesar dengan roda mouse. Tampilannya miring seperti diorama isometrik dengan resolusi rendah.">
+<style>
+:root{--bg:#F3EEE3;--ink:#222;--mute:#5A5648;--card:#FFFFFF;--line:#DDD5C4}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:system-ui,sans-serif}
+#app{position:relative;width:100%;height:100vh;min-height:520px;overflow:hidden;touch-action:none}
+#c{position:absolute;inset:0;display:block;image-rendering:pixelated;cursor:grab}
+#c:active{cursor:grabbing}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+<canvas id="c"></canvas>
+<div id="labels" style="position:absolute;inset:0;pointer-events:none;overflow:hidden"></div>
+
+<style>
+.hud{position:absolute;left:12px;right:12px;top:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;pointer-events:none}
+.hud>div{pointer-events:auto;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:13px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.hud b{font-size:14px}
+.hud .clk{font-variant-numeric:tabular-nums;font-size:18px;font-weight:700;min-width:54px}
+.hud .tag{background:#F4C542;color:#222;border-radius:4px;padding:2px 6px;font-size:11px;font-weight:700}
+.hud button{font:inherit;font-size:13px;min-height:44px;padding:0 12px;border:1px solid #34324A;background:#fff;border-radius:6px;cursor:pointer;color:var(--ink)}
+.hud button:hover{background:#EADFC8}
+.hud label{display:flex;gap:6px;align-items:center;min-height:44px;cursor:pointer}
+.foot{position:absolute;left:12px;bottom:12px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:12px;color:var(--mute);max-width:420px;line-height:1.45}
+.nt{position:absolute;left:0;top:0;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;gap:3px}
+.nt .bub{background:#fff;border:2px solid #222;border-radius:8px;padding:5px 8px;font-size:12px;line-height:1.35;max-width:170px;text-align:center;display:none}
+.nt .pl{background:rgba(34,34,34,.88);color:#fff;border-left:5px solid #888;border-radius:4px;padding:3px 7px;font-size:11px;line-height:1.3;white-space:nowrap}
+.nt .pl i{font-style:normal;opacity:.75}
+</style>
+<div class="hud">
+<div><span class="tag">SEKALI PAKAI</span><b>Pixel Office AI, prototipe 3D</b><span class="clk" id="clk">08:00</span><span id="phase">Jam kerja</span></div>
+<div>
+<button id="bPause" type="button">Jeda</button>
+<button id="bBreak" type="button">Lompat ke istirahat</button>
+<button id="bReset" type="button">Mulai ulang</button>
+<label><input id="cPix" type="checkbox" checked> Tampilan pixel</label>
+</div>
+</div>
+<div class="foot">Seret untuk memutar kamera, roda mouse untuk zoom. Ini hanya uji gaya: satu ruangan, empat karakter, semua gerak dan obrolan dibuat dengan skrip. Bukan hasil akhir.</div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+var app=document.getElementById('app'),canvas=document.getElementById('c'),labelsEl=document.getElementById('labels');
+var renderer;
+try{renderer=new THREE.WebGLRenderer({canvas:canvas,antialias:false});}catch(e){
+  app.insertAdjacentHTML('beforeend','<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center">Peramban ini tidak mendukung WebGL, jadi prototipe 3D tidak bisa tampil.</div>');return;}
+var scene=new THREE.Scene();scene.background=new THREE.Color(0xF3EEE3);
+var camera=new THREE.OrthographicCamera(-1,1,1,-1,0.1,100);
+var az=56*Math.PI/180,el=34*Math.PI/180,zoom=1.2,aspect=1,pix=true;
+var target=new THREE.Vector3(0,0.6,0.4);
+function resize(){var w=app.clientWidth,h=app.clientHeight,k=pix?3:1;renderer.setPixelRatio(1);renderer.setSize(Math.max(1,Math.floor(w/k)),Math.max(1,Math.floor(h/k)),false);canvas.style.width=w+'px';canvas.style.height=h+'px';aspect=w/h;updateCamera();}
+function updateCamera(){var vh=15/zoom,vw=vh*aspect;camera.left=-vw/2;camera.right=vw/2;camera.top=vh/2;camera.bottom=-vh/2;camera.updateProjectionMatrix();var R=40;
+ camera.position.set(target.x+R*Math.sin(az)*Math.cos(el),target.y+R*Math.sin(el),target.z+R*Math.cos(az)*Math.cos(el));camera.lookAt(target);}
+window.addEventListener('resize',resize);
+
+scene.add(new THREE.HemisphereLight(0xffffff,0x8a8a9a,0.8));
+var dl=new THREE.DirectionalLight(0xffffff,0.55);dl.position.set(6,12,8);scene.add(dl);
+
+var mats={},lineMat=new THREE.LineBasicMaterial({color:0x222222});
+function mat(c){return mats[c]||(mats[c]=new THREE.MeshLambertMaterial({color:c}));}
+function box(w,h,d,c,x,y,z,parent,noEdge,basic){
+  var geo=new THREE.BoxGeometry(w,h,d);
+  var m=new THREE.Mesh(geo,basic?new THREE.MeshBasicMaterial({color:c}):mat(c));m.position.set(x,y,z);
+  if(!noEdge)m.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo),lineMat));
+  (parent||scene).add(m);return m;}
+
+/* ruangan */
+var fc=document.createElement('canvas');fc.width=fc.height=2;var fx=fc.getContext('2d');
+fx.fillStyle='#EADFC8';fx.fillRect(0,0,2,2);fx.fillStyle='#DFD0B2';fx.fillRect(0,0,1,1);fx.fillRect(1,1,1,1);
+var ft=new THREE.CanvasTexture(fc);ft.magFilter=THREE.NearestFilter;ft.minFilter=THREE.NearestFilter;ft.wrapS=ft.wrapT=THREE.RepeatWrapping;ft.repeat.set(6.2,4.2);
+var floor=new THREE.Mesh(new THREE.PlaneGeometry(12.4,8.4),new THREE.MeshBasicMaterial({map:ft}));floor.rotation.x=-Math.PI/2;floor.position.set(0,0,0.1);scene.add(floor);
+box(12.6,0.2,0.2,0x34324A,0,0.1,4.3);box(0.2,0.2,8.6,0x34324A,6.3,0.1,0.1);
+box(12.8,3.4,0.2,0xD9CBB0,0,1.7,-4.2);box(0.2,3.4,8.6,0xD9CBB0,-6.3,1.7,0.1);
+box(12.8,0.25,0.26,0x6B5A44,0,0.12,-4.12);box(0.26,0.25,8.6,0x6B5A44,-6.2,0.12,0.1);
+box(1.6,1.1,0.06,0x9AD3F0,2.2,2.1,-4.08,null,false,true);box(1.6,1.1,0.06,0x9AD3F0,4.4,2.1,-4.08,null,false,true);box(0.06,1.1,1.6,0x9AD3F0,-6.18,2.1,-0.2,null,false,true);
+box(3.2,0.45,0.08,0x34324A,-3,2.7,-4.06);box(2.6,0.12,0.04,0xF4C542,-3,2.7,-4.01,null,true);
+/* lounge */
+box(2.4,0.4,0.8,0xC0675A,4.6,0.2,-3.45);box(2.4,0.55,0.18,0xA9544A,4.6,0.65,-3.8);box(0.2,0.3,0.8,0xA9544A,3.5,0.55,-3.45);box(0.2,0.3,0.8,0xA9544A,5.7,0.55,-3.45);
+box(1.3,0.32,0.6,0x7A5C3E,4.6,0.16,-2.3);box(0.18,0.1,0.18,0xF4C542,4.4,0.37,-2.3);
+box(0.4,0.4,0.4,0x8A6642,5.9,0.2,-1.5);box(0.55,0.6,0.55,0x5E9B5E,5.9,0.7,-1.5);box(0.4,0.4,0.4,0x8A6642,-5.8,0.2,3.4);box(0.55,0.6,0.55,0x5E9B5E,-5.8,0.7,3.4);
+box(1.6,0.9,0.5,0xB8A88A,1.6,0.45,-3.75);box(0.5,0.35,0.3,0x333333,1.1,1.07,-3.75);
+/* meja */
+var stations=[{sx:-4.6,sz:-2.0},{sx:-4.6,sz:0.9},{sx:-1.4,sz:-2.0},{sx:-1.4,sz:0.9}];
+var screens=[];
+stations.forEach(function(s){
+  box(0.8,0.08,1.6,0xA47C52,s.sx+0.88,0.82,s.sz);
+  [[-0.32,-0.7],[0.32,-0.7],[-0.32,0.7],[0.32,0.7]].forEach(function(o){box(0.08,0.78,0.08,0x8A6642,s.sx+0.88+o[0],0.39,s.sz+o[1]);});
+  box(0.06,0.5,0.8,0x222222,s.sx+1.12,1.14,s.sz);box(0.1,0.12,0.2,0x333333,s.sx+1.12,0.92,s.sz);
+  screens.push(box(0.01,0.42,0.7,0x4AA3DF,s.sx+1.085,1.14,s.sz,null,true,true));
+  box(0.28,0.03,0.6,0xCBD5E1,s.sx+0.62,0.875,s.sz);
+  box(0.55,0.08,0.55,0x374151,s.sx-0.05,0.44,s.sz);box(0.08,0.6,0.55,0x374151,s.sx-0.32,0.78,s.sz);box(0.08,0.4,0.08,0x222222,s.sx-0.05,0.22,s.sz);
+});
+
+/* karakter */
+var SKIN=0xF1C9A5;
+function makeChar(cfg){
+  var g=new THREE.Group();
+  function leg(x){var p=new THREE.Group();p.position.set(x,0.5,0);box(0.2,0.5,0.22,cfg.pants,0,-0.25,0,p);box(0.22,0.1,0.28,0x222222,0,-0.45,0.03,p);g.add(p);return p;}
+  function arm(x){var p=new THREE.Group();p.position.set(x,1.0,0);box(0.14,0.55,0.16,cfg.shirt,0,-0.275,0,p);box(0.12,0.1,0.14,SKIN,0,-0.58,0,p);g.add(p);return p;}
+  var c={g:g,cfg:cfg,legL:leg(-0.14),legR:leg(0.14),armL:arm(-0.37),armR:arm(0.37)};
+  box(0.52,0.55,0.32,cfg.shirt,0,0.78,0,g);
+  var hp=new THREE.Group();hp.position.set(0,1.05,0);g.add(hp);c.head=hp;
+  box(0.52,0.5,0.5,SKIN,0,0.25,0,hp);
+  box(0.07,0.12,0.02,0x222222,-0.12,0.27,0.26,hp,true);box(0.07,0.12,0.02,0x222222,0.12,0.27,0.26,hp,true);box(0.12,0.04,0.02,0xB5654A,0,0.1,0.26,hp,true);
+  if(!cfg.noHair){box(0.56,0.16,0.54,cfg.hair,0,0.47,0,hp);box(0.56,0.36,0.12,cfg.hair,0,0.27,-0.22,hp);}
+  if(cfg.extra)cfg.extra(hp,g,c);
+  g.rotation.y=Math.PI/2;scene.add(g);return c;}
+var chars=[
+ makeChar({name:'Alex',role:'Frontend',shirt:0x3B82F6,pants:0x374151,hair:0x2B2B2B,act:'menyusun tampilan website',extra:function(h){box(0.62,0.06,0.1,0x222222,0,0.52,0,h);box(0.1,0.2,0.2,0x1E40AF,-0.33,0.28,0,h);box(0.1,0.2,0.2,0x1E40AF,0.33,0.28,0,h);}}),
+ makeChar({name:'Rina',role:'Backend',shirt:0x475569,pants:0x1F2937,hair:0x1F1F1F,act:'menulis API dan database',extra:function(h,g){box(0.06,0.4,0.46,0x1F1F1F,-0.29,0.2,-0.02,h);box(0.06,0.4,0.46,0x1F1F1F,0.29,0.2,-0.02,h);box(0.1,0.1,0.02,0x4ADE80,-0.1,0.85,0.165,g,true);}}),
+ makeChar({name:'Bima',role:'Mobile',shirt:0x14B8A6,pants:0x374151,hair:0x222222,act:'membuat aplikasi Android',extra:function(h,g,c){box(0.1,0.14,0.1,0x222222,-0.15,0.58,0.05,h);box(0.1,0.2,0.1,0x222222,0,0.6,0.05,h);box(0.1,0.14,0.1,0x222222,0.15,0.58,0.05,h);box(0.09,0.15,0.03,0x111111,0,-0.55,0.1,c.armL);}}),
+ makeChar({name:'Raka',role:'DevOps',shirt:0xDC2626,pants:0x1F2937,hair:0x222222,noHair:true,act:'menyiapkan peluncuran',extra:function(h){box(0.58,0.26,0.56,0x7F1D1D,0,0.43,0,h);box(0.6,0.07,0.58,0x991B1B,0,0.33,0,h);}})
+];
+var lounge=[{x:3.1,z:-0.4},{x:5.7,z:-0.4},{x:3.5,z:1.6},{x:5.3,z:1.6}],LC={x:4.4,z:0.5};
+var lines=[
+ ['Bug-nya ketemu: ternyata titik koma!','Kopi dulu, baru lanjut.'],
+ ['API-nya jalan. Tinggal dites.','Backend itu dapur: berantakan, tapi enak.'],
+ ['Aplikasinya jalan di tiga ponsel!','Siapa mau coba APK-nya?'],
+ ['Deploy jam tiga, ya.','Jangan push langsung ke main!']];
+chars.forEach(function(c,i){
+  var s=stations[i];c.i=i;c.sx=s.sx;c.sz=s.sz;c.bx=s.sx-0.8;c.mode='seated';c.path=[];c.yaw=Math.PI/2;c.think=0;c.nextThink=4+Math.random()*6+i*1.5;c.ph=i*1.3;
+  c.g.position.set(s.sx,0,s.sz);
+  var d=document.createElement('div');d.className='nt';d.innerHTML='<div class="bub"></div><div class="pl"><b>'+c.cfg.name+'</b> <i>'+c.cfg.role+'</i><div class="ac"></div></div>';
+  d.querySelector('.pl').style.borderLeftColor='#'+('000000'+c.cfg.shirt.toString(16)).slice(-6);labelsEl.appendChild(d);
+  c.el=d;c.bub=d.querySelector('.bub');c.ac=d.querySelector('.ac');
+});
+
+/* waktu dan fase */
+var simMin=480,paused=false,SPEED=4,lastBreak=false,bubIdx=0,bubT=0,clk=document.getElementById('clk'),phaseEl=document.getElementById('phase');
+function fmt(m){m=Math.floor(m);var h=Math.floor(m/60),mm=m%60;return (h<10?'0':'')+h+':'+(mm<10?'0':'')+mm;}
+function isBreak(){return simMin>=720&&simMin<780;}
+function route(c,toLounge){
+  var L=lounge[c.i];
+  if(toLounge)return [{x:c.bx,z:c.sz},{x:c.bx,z:3.2},{x:L.x,z:3.2},{x:L.x,z:L.z}];
+  var p=c.g.position;return [{x:p.x,z:3.2},{x:c.bx,z:3.2},{x:c.bx,z:c.sz},{x:c.sx,z:c.sz}];}
+function wrap(a){while(a>Math.PI)a-=2*Math.PI;while(a<-Math.PI)a+=2*Math.PI;return a;}
+function applyPhase(){
+  var b=isBreak();if(b===lastBreak)return;lastBreak=b;
+  chars.forEach(function(c){
+    if(b&&c.mode==='seated'){c.mode='walkOut';c.path=route(c,true);}
+    else if(!b&&(c.mode==='lounge'||c.mode==='walkOut')){c.mode='walkBack';c.path=route(c,false);}
+  });
+}
+function resetAll(){simMin=480;lastBreak=false;chars.forEach(function(c){c.mode='seated';c.path=[];c.yaw=Math.PI/2;c.g.position.set(c.sx,0,c.sz);c.g.rotation.y=c.yaw;});}
+
+function pose(c,t,dt){
+  var g=c.g,p=g.position,m=c.mode,ph=t+c.ph;
+  if(m==='walkOut'||m==='walkBack'){
+    var q=c.path[0];
+    if(q){var dx=q.x-p.x,dz=q.z-p.z,d=Math.sqrt(dx*dx+dz*dz),stp=2.6*dt;
+      if(d<=stp){p.x=q.x;p.z=q.z;c.path.shift();}else{p.x+=dx/d*stp;p.z+=dz/d*stp;c.yaw+=wrap(Math.atan2(dx,dz)-c.yaw)*Math.min(1,dt*10);}}
+    if(!c.path.length){c.mode=(m==='walkOut')?'lounge':'seated';}
+    var s=Math.sin(ph*9);c.legL.rotation.x=s*0.7;c.legR.rotation.x=-s*0.7;c.armL.rotation.x=-s*0.6;c.armR.rotation.x=s*0.6;p.y=Math.abs(s)*0.05;c.head.rotation.set(0,0,0);
+  }else if(m==='lounge'){
+    c.yaw+=wrap(Math.atan2(LC.x-p.x,LC.z-p.z)-c.yaw)*Math.min(1,dt*6);p.y=0;
+    c.legL.rotation.x=0;c.legR.rotation.x=0;var talk=(bubIdx===c.i);
+    c.armR.rotation.x=talk?-0.9+Math.sin(ph*5)*0.5:-0.15+Math.sin(ph*1.5)*0.1;c.armL.rotation.x=talk?-0.4+Math.sin(ph*4)*0.2:0.05;
+    c.head.rotation.set(Math.sin(ph*2)*0.05,0,talk?Math.sin(ph*3)*0.08:0);
+  }else{
+    p.x=c.sx;p.z=c.sz;p.y=0;c.yaw+=wrap(Math.PI/2-c.yaw)*Math.min(1,dt*10);
+    c.legL.rotation.x=-Math.PI/2;c.legR.rotation.x=-Math.PI/2;
+    if(c.think>0){c.think-=dt;c.armL.rotation.x=-1.35;c.armR.rotation.x=-2.6+Math.sin(ph*3)*0.1;c.head.rotation.set(0.05,0,0.15);}
+    else{c.nextThink-=dt;if(c.nextThink<=0){c.think=2.2;c.nextThink=7+Math.random()*7;}
+      var k=Math.sin(ph*14)*0.12;c.armL.rotation.x=-1.35+k;c.armR.rotation.x=-1.35-k;c.head.rotation.set(Math.sin(ph*2)*0.05,Math.sin(ph*0.7)*0.08,0);}
+  }
+  g.rotation.y=c.yaw;
+}
+function labelText(c){
+  var m=c.mode;
+  if(m==='walkOut')return 'jalan ke ruang istirahat';
+  if(m==='walkBack')return 'kembali ke meja';
+  if(m==='lounge')return 'mengobrol';
+  return c.think>0?'berpikir...':c.cfg.act;
+}
+var tmp=new THREE.Vector3();
+function updateLabels(){
+  var w=app.clientWidth,h=app.clientHeight;
+  chars.forEach(function(c){
+    tmp.set(c.g.position.x,2.15,c.g.position.z).project(camera);
+    c.el.style.left=((tmp.x*0.5+0.5)*w)+'px';c.el.style.top=((-tmp.y*0.5+0.5)*h)+'px';
+    c.ac.textContent=labelText(c);c.ac.style.display=(c.mode==='lounge')?'none':'block';
+    var show=(c.mode==='lounge'&&bubIdx===c.i);
+    c.bub.style.display=show?'block':'none';
+    if(show)c.bub.textContent=lines[c.i][Math.floor(bubT/3.2/1)%2];
+  });
+}
+
+var last=performance.now(),tAll=0,bubClock=0;
+function frame(now){
+  var dt=Math.min(0.05,(now-last)/1000);last=now;
+  if(!paused){
+    tAll+=dt;simMin+=SPEED*dt;if(simMin>=1020){resetAll();}
+    applyPhase();
+    var inL=chars.filter(function(c){return c.mode==='lounge';});
+    if(inL.length){bubClock+=dt;if(bubClock>3.2){bubClock=0;bubT+=3.2;var cur=inL.map(function(c){return c.i;});var n=cur.indexOf(bubIdx);bubIdx=cur[(n+1)%cur.length];}}
+    chars.forEach(function(c){pose(c,tAll,dt);});
+    screens.forEach(function(s,i){s.material.color.setHSL(0.56+Math.sin(tAll*0.8+i)*0.02,0.65,0.58+Math.sin(tAll*3+i*2)*0.05);});
+  }
+  clk.textContent=fmt(simMin);phaseEl.textContent=isBreak()?'Jam istirahat':(simMin>=780?'Jam kerja (siang)':'Jam kerja');
+  updateLabels();renderer.render(scene,camera);requestAnimationFrame(frame);
+}
+
+/* kontrol */
+var drag=null;
+canvas.addEventListener('pointerdown',function(e){drag={x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId);});
+canvas.addEventListener('pointermove',function(e){if(!drag)return;az-=(e.clientX-drag.x)*0.005;el+=(e.clientY-drag.y)*0.004;drag.x=e.clientX;drag.y=e.clientY;
+  az=Math.max(15*Math.PI/180,Math.min(75*Math.PI/180,az));el=Math.max(25*Math.PI/180,Math.min(62*Math.PI/180,el));updateCamera();});
+canvas.addEventListener('pointerup',function(){drag=null;});
+canvas.addEventListener('wheel',function(e){e.preventDefault();zoom=Math.max(0.6,Math.min(2.6,zoom*Math.exp(-e.deltaY*0.001)));updateCamera();},{passive:false});
+document.getElementById('bPause').addEventListener('click',function(){paused=!paused;this.textContent=paused?'Lanjut':'Jeda';});
+document.getElementById('bBreak').addEventListener('click',function(){if(simMin<715||simMin>=780)simMin=715;});
+document.getElementById('bReset').addEventListener('click',resetAll);
+document.getElementById('cPix').addEventListener('change',function(){pix=this.checked;resize();});
+resize();requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
