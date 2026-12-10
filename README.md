@@ -21,3 +21,5 @@ Catatan:
 - Biaya AI tampil di bilah atas. Bila total biaya atau biaya hari ini mencapai `AI_BUDGET_USD` / `AI_DAILY_BUDGET_USD`, sistem berhenti memanggil model.
 - Hasil kerja agent tersimpan di `server/data/results/` dan catatan biaya di `server/data/costs.json`. Keduanya tidak ikut git.
 - Server hanya bisa diakses dari komputer ini (127.0.0.1:8787).
+- Model gratis OpenRouter sering berpikir panjang sebelum menjawab; isi `AI_REASONING_EFFORT=low` agar hasilnya tidak terpotong.
+- Pemeriksaan penerimaan dengan model sungguhan: jalankan `npm run server` dan `npm run dev:ai`, lalu `node scripts/ai-check.mjs <alamat-vite>`. Skrip mengirim satu pesanan landing page dan satu poster, lalu menyimpan tangkapan layar di `server/data/ai-check/`. Satu putaran memakai sekitar 10 permintaan model.
