@@ -4,6 +4,13 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Pixel Office AI</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #f3eee3; color: #222; font-family: system-ui, sans-serif; }
+      #root { position: relative; width: 100%; height: 100vh; overflow: hidden; }
+      canvas.scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+      canvas.scene:active { cursor: grabbing; }
+      .temp-bar { position: absolute; left: 12px; top: 12px; display: flex; gap: 10px; align-items: center; padding: 8px 12px; background: #fff; border: 1px solid #ddd5c4; border-radius: 8px; font-size: 14px; }
+    </style>
   </head>
   <body>
     <div id="root"></div>
