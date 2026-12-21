@@ -1,10 +1,33 @@
 # Pixel Office AI
 
-Kantor virtual 3D berisi agent AI (versi 1: kantor hidup, tanpa AI sungguhan).
+Kantor virtual 3D bergaya pixel, tempat tim agent AI mengerjakan permintaan Anda. Tulis permintaan di chat, CEO menyusun rencana dan membagi tugas ke agent spesialis, prosesnya terlihat di kantor, lalu hasilnya dikirim ke chat.
+
+![Agent AI mengerjakan pesanan landing page di kantor virtual](docs/images/kantor-bekerja.png)
+
+## Fitur
+
+- **Pesanan lewat chat**: CEO menyusun rencana, lalu agent riset, UI/UX, frontend, desain grafis, dan QA bekerja berurutan.
+- **Kantor yang hidup**: 10 karakter staf dengan jadwal kerja, istirahat, dan rapat harian. Mereka berjalan sendiri dengan pencarian jalur A*.
+- **Pratinjau aman**: halaman web dan poster buatan agent dibuka di iframe sandbox, tanpa menjalankan skrip.
+- **Kendali biaya**: antrean dengan batas permintaan, percobaan ulang, model cadangan, dan batas biaya.
+- **Dua mode**: mode lokal berjalan tanpa AI dan tanpa kunci; mode AI memakai model lewat API yang kompatibel dengan OpenAI.
+
+| Contoh landing page buatan agent | Contoh poster buatan agent |
+|---|---|
+| ![Contoh landing page buatan agent](docs/images/hasil-landing-page.png) | ![Contoh poster buatan agent](docs/images/hasil-poster.png) |
+
+![Rapat harian di kantor virtual](docs/images/rapat-harian.png)
+
+## Teknologi
+
+TypeScript, React, Three.js, Vite, Node.js, WebSocket (`ws`), Vitest, dan Playwright.
+
+## Mode lokal (tanpa AI)
 
 1. Pasang: `npm install`
 2. Jalankan: `npm run dev` lalu buka alamat yang muncul di terminal
 3. Build statis: `npm run build` (hasil di folder `dist/`, bisa dibuka dengan `npm run preview`)
+4. Tes: `npm test`
 
 ## Mode AI
 
